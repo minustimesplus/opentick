@@ -238,6 +238,17 @@ describe('offline mode', () => {
 		expect(offline.isOffline()).toBe(false)
 	})
 
+	it('stays online when a calendar feed is too slow for the proxy', async () => {
+		await offline.refreshOfflineCopy()
+		down = 'lost'
+		await expect(client.api('GET', '/calendar-subscriptions/1/events', {query: {from: 'a', to: 'b'}})).rejects.toBeInstanceOf(client.NetworkError)
+		expect(offline.isOffline()).toBe(false)
+		// The server not being reached at all still means offline.
+		down = 'unreachable'
+		await expect(client.api('GET', '/calendar-subscriptions/1/events', {query: {from: 'a', to: 'b'}})).rejects.toMatchObject({status: 503})
+		expect(offline.isOffline()).toBe(true)
+	})
+
 	it('serves a cached copy of server-only reads', async () => {
 		await offline.refreshOfflineCopy()
 		const online = await client.api<Paginated<unknown>>('GET', '/notifications')

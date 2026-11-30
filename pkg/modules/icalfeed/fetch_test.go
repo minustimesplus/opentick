@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 
@@ -59,9 +60,10 @@ DTSTART:20261016T090000Z`))
 
 	t.Run("fetches, parses and caches", func(t *testing.T) {
 		before := hits.Load()
-		f, err := Fetch(context.Background(), srv.URL+"/cal.ics")
+		r, err := Fetch(context.Background(), srv.URL+"/cal.ics")
 		require.NoError(t, err)
-		assert.Equal(t, "Work", f.Name)
+		assert.Equal(t, "Work", r.Feed.Name)
+		assert.False(t, r.Stale)
 		_, err = Fetch(context.Background(), srv.URL+"/cal.ics")
 		require.NoError(t, err)
 		assert.Equal(t, before+1, hits.Load())
@@ -89,5 +91,67 @@ DTSTART:20261016T090000Z`))
 	t.Run("invalid url", func(t *testing.T) {
 		_, err := Fetch(context.Background(), "ftp://example.com/a.ics")
 		require.ErrorIs(t, err, ErrInvalidURL)
+	})
+}
+
+func TestFetchFallback(t *testing.T) {
+	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
+	defer config.OutgoingRequestsAllowNonRoutableIPs.Set(false)
+
+	var failing atomic.Bool
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow.ics" {
+			<-release
+		}
+		if failing.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(calendar(`UID:a
+DTSTART:20261016T090000Z`))
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	t.Run("serves the last good copy when refreshing fails", func(t *testing.T) {
+		url := srv.URL + "/flaky.ics"
+		first, err := Fetch(context.Background(), url)
+		require.NoError(t, err)
+
+		failing.Store(true)
+		defer failing.Store(false)
+		Invalidate(url)
+		r, err := Fetch(context.Background(), url)
+		require.NoError(t, err)
+		assert.True(t, r.Stale)
+		assert.Equal(t, first.FetchedAt, r.FetchedAt)
+		var fe *FetchError
+		require.ErrorAs(t, r.Err, &fe)
+		assert.Contains(t, fe.Reason, "503")
+	})
+
+	t.Run("fails without an earlier copy", func(t *testing.T) {
+		failing.Store(true)
+		defer failing.Store(false)
+		_, err := Fetch(context.Background(), srv.URL+"/never.ics")
+		var fe *FetchError
+		require.ErrorAs(t, err, &fe)
+	})
+
+	t.Run("stops waiting for a slow feed and keeps downloading", func(t *testing.T) {
+		old := maxWait
+		maxWait = 50 * time.Millisecond
+		defer func() { maxWait = old }()
+
+		url := srv.URL + "/slow.ics"
+		_, err := Fetch(context.Background(), url)
+		require.ErrorIs(t, err, errSlow)
+
+		release <- struct{}{}
+		require.Eventually(t, func() bool {
+			r, err := Fetch(context.Background(), url)
+			return err == nil && !r.Stale
+		}, 2*time.Second, 10*time.Millisecond)
 	})
 }

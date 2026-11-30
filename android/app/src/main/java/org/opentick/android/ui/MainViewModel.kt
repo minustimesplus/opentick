@@ -1,9 +1,14 @@
 package org.opentick.android.ui
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,6 +124,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun open(page: Page) { pages.add(page) }
     fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
 
+    private val foreground = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = feeds.retryNow()
+    }
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = feeds.retryNow()
+    }
+
     init {
         viewModelScope.launch {
             prefs.mode.collect { if (it != AccountMode.NONE && data.value.inbox == null) repo.ensureInbox() }
@@ -128,6 +140,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             combine(habits.habits, habits.loaded) { h, loaded -> h.takeIf { loaded } }
                 .collect { h -> if (h != null) ot.habitWidgets.publish(h) }
         }
+        // Subscribed calendars that failed (e.g. while the phone slept) load
+        // again as soon as the app is back in front or the connection is back.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
+        runCatching { app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
+    }
+
+    override fun onCleared() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
+        runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
     }
 
     fun sync() = viewModelScope.launch { repo.sync() }

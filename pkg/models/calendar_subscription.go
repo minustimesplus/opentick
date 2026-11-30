@@ -147,6 +147,9 @@ type CalendarSubscriptionEvents struct {
 	SubscriptionID int64             `json:"subscription_id" doc:"The id of the calendar subscription these events belong to."`
 	CalendarName   string            `json:"calendar_name" doc:"The calendar's own name from the feed (X-WR-CALNAME), if it sets one."`
 	Events         []*icalfeed.Event `json:"events" doc:"The event occurrences overlapping the requested range, sorted by start. Recurring events are expanded into one entry per occurrence."`
+	FetchedAt      time.Time         `json:"fetched_at" doc:"When the server downloaded the feed these events come from."`
+	Stale          bool              `json:"stale" doc:"True when the feed could not be refreshed just now (it failed, or the calendar server is slow) and these events come from the last copy that loaded. stale_reason says why."`
+	StaleReason    string            `json:"stale_reason,omitempty" doc:"Why the feed could not be refreshed, when stale is true."`
 }
 
 // GetEvents fetches the subscribed feed and returns its events overlapping
@@ -157,7 +160,7 @@ func (cs *CalendarSubscription) GetEvents(ctx context.Context, from, to time.Tim
 		return nil, ErrCalendarSubscriptionInvalidRange{}
 	}
 
-	feed, err := icalfeed.Fetch(ctx, cs.URL)
+	res, err := icalfeed.Fetch(ctx, cs.URL)
 	if err != nil {
 		var fe *icalfeed.FetchError
 		if errors.As(err, &fe) {
@@ -169,9 +172,20 @@ func (cs *CalendarSubscription) GetEvents(ctx context.Context, from, to time.Tim
 		return nil, err
 	}
 
-	return &CalendarSubscriptionEvents{
+	out := &CalendarSubscriptionEvents{
 		SubscriptionID: cs.ID,
-		CalendarName:   feed.Name,
-		Events:         feed.Expand(from, to, loc),
-	}, nil
+		CalendarName:   res.Feed.Name,
+		Events:         res.Feed.Expand(from, to, loc),
+		FetchedAt:      res.FetchedAt,
+		Stale:          res.Stale,
+	}
+	if res.Stale && res.Err != nil {
+		var fe *icalfeed.FetchError
+		if errors.As(res.Err, &fe) {
+			out.StaleReason = fe.Reason
+		} else {
+			out.StaleReason = "the calendar could not be refreshed"
+		}
+	}
+	return out, nil
 }

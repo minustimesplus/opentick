@@ -20,6 +20,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -295,9 +296,14 @@ func TestCalendarSubscription_ArchiveEvents(t *testing.T) {
 }
 
 func TestCalendarSubscription_GetEvents(t *testing.T) {
+	var down atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/cal.ics" {
+		if r.URL.Path != "/cal.ics" && r.URL.Path != "/flaky.ics" {
 			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/flaky.ics" && down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "text/calendar")
@@ -331,6 +337,22 @@ func TestCalendarSubscription_GetEvents(t *testing.T) {
 		_, err := cs.GetEvents(context.Background(), from, to, berlin)
 		require.Error(t, err)
 		assert.True(t, IsErrCalendarSubscriptionFetchFailed(err))
+	})
+	t.Run("falls back to the last good copy", func(t *testing.T) {
+		cs := &CalendarSubscription{ID: 5, URL: srv.URL + "/flaky.ics"}
+		res, err := cs.GetEvents(context.Background(), from, to, berlin)
+		require.NoError(t, err)
+		assert.False(t, res.Stale)
+		assert.False(t, res.FetchedAt.IsZero())
+
+		down.Store(true)
+		defer down.Store(false)
+		icalfeed.Invalidate(cs.URL)
+		res, err = cs.GetEvents(context.Background(), from, to, berlin)
+		require.NoError(t, err)
+		assert.True(t, res.Stale)
+		assert.Contains(t, res.StaleReason, "503")
+		require.Len(t, res.Events, 5)
 	})
 	t.Run("invalid range", func(t *testing.T) {
 		cs := &CalendarSubscription{ID: 5, URL: srv.URL + "/cal.ics"}

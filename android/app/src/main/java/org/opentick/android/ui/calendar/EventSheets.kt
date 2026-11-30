@@ -136,14 +136,20 @@ private fun DetailRow(icon: ImageVector, text: String, color: androidx.compose.u
 fun CalendarsSheet(feeds: CalendarFeeds, hidden: Set<Long>, onToggle: (Long, Boolean) -> Unit, onDismiss: () -> Unit) {
     val p = LocalExtra.current
     val subs by feeds.subscriptions.collectAsState()
-    val errors by feeds.errors.collectAsState()
+    val problems by feeds.problems.collectAsState()
+    val listProblem by feeds.listProblem.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.card) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Subscribed calendars", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.weight(1f))
                 IconButton(onClick = { feeds.refresh() }) { Icon(Icons.Outlined.Refresh, "Reload calendars", tint = p.icon) }
             }
-            if (subs.isEmpty()) {
+            listProblem?.let {
+                val text = if (it is FeedProblem.Offline) "You're offline. The list of calendars updates once you're back online."
+                    else "Couldn't load your calendars. Trying again automatically."
+                Text(text, fontSize = 13.sp, color = p.textSecondary, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+            }
+            if (subs.isEmpty() && listProblem == null) {
                 Text(
                     "No subscribed calendars yet. Subscribe to an ICS calendar in the web app's calendar and it shows up here.",
                     fontSize = 14.sp, color = p.textSecondary, modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -159,7 +165,7 @@ fun CalendarsSheet(feeds: CalendarFeeds, hidden: Set<Long>, onToggle: (Long, Boo
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(sub.title, fontSize = 15.sp, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        errors[sub.id]?.let { Text(it, fontSize = 12.sp, color = p.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        problems[sub.id]?.let { Text(it.describe(), fontSize = 12.sp, color = p.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                     }
                     Switch(visible, { onToggle(sub.id, visible) }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
                 }

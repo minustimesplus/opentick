@@ -91,7 +91,9 @@ func RegisterCalendarSubscriptionRoutes(api huma.API) {
 		Summary:     "Get the events of a subscribed calendar",
 		Description: "Fetches the subscribed feed (cached server-side for 15 minutes) and returns the event occurrences overlapping [from, to), " +
 			"with recurring events expanded. The range may span at most 366 days. All-day and floating events are placed in `timezone`, " +
-			"which defaults to the user's timezone setting. Responds 502 when the feed cannot be fetched or parsed.",
+			"which defaults to the user's timezone setting. When the feed can't be refreshed (it fails, or takes longer than about 10 seconds) " +
+			"and an earlier copy loaded, that copy is returned with `stale` set. Responds 502 when the feed cannot be fetched or parsed " +
+			"and there is no earlier copy; a slow feed keeps downloading in the background, so retrying shortly succeeds.",
 		Method: http.MethodGet,
 		Path:   "/calendar-subscriptions/{id}/events",
 		Tags:   tags,

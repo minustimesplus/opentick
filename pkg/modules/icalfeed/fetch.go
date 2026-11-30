@@ -39,9 +39,18 @@ const (
 	cacheTTL    = 15 * time.Minute
 	// Failures are cached briefly so a broken feed is not hammered on every
 	// calendar navigation, but a fixed one recovers quickly.
-	errorCacheTTL   = time.Minute
+	errorCacheTTL = time.Minute
+	// staleTTL is how long the last good copy of a feed is kept to fall back
+	// on while refreshing it fails.
+	staleTTL        = 7 * 24 * time.Hour
 	maxCacheEntries = 512
 )
+
+// maxWait is how long a request waits for a feed download. The download goes
+// on in the background and a later request gets its result. It stays well
+// below the 15 seconds the desktop app's proxy waits for an answer, so a slow
+// feed never makes the app think the server is down. A var for tests.
+var maxWait = 10 * time.Second
 
 // ErrInvalidURL is returned for URLs that are not http(s) or webcal(s).
 var ErrInvalidURL = errors.New("the calendar url must be an http, https or webcal url")
@@ -52,6 +61,10 @@ type FetchError struct {
 }
 
 func (e *FetchError) Error() string { return e.Reason }
+
+// errSlow is returned (or reported as the stale reason) when a download takes
+// longer than maxWait. It keeps running, so asking again shortly will succeed.
+var errSlow = &FetchError{Reason: "the calendar server is taking long to respond, trying again shortly"}
 
 // NormalizeURL validates a subscription URL and rewrites webcal(s):// to https://.
 func NormalizeURL(raw string) (string, error) {
@@ -70,10 +83,31 @@ func NormalizeURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// Result is a loaded feed.
+type Result struct {
+	Feed *Feed
+	// FetchedAt is when Feed was downloaded.
+	FetchedAt time.Time
+	// Stale is set when Feed is the last good copy, served because the feed
+	// could not be refreshed. Err says why.
+	Stale bool
+	Err   error
+}
+
 type cacheEntry struct {
-	feed    *Feed
+	// feed is the last good copy, nil if the feed never loaded.
+	feed      *Feed
+	fetchedAt time.Time
+	// err is why the last download failed; nil when feed is current.
 	err     error
 	expires time.Time
+}
+
+func (e cacheEntry) result() (*Result, error) {
+	if e.feed == nil {
+		return nil, e.err
+	}
+	return &Result{Feed: e.feed, FetchedAt: e.fetchedAt, Stale: e.err != nil, Err: e.err}, nil
 }
 
 var (
@@ -82,58 +116,86 @@ var (
 	flight  singleflight.Group
 )
 
+func lookup(feedURL string) (cacheEntry, bool) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	e, ok := cache[feedURL]
+	if !ok {
+		return cacheEntry{}, false
+	}
+	return *e, true
+}
+
 // Fetch loads and parses the feed at rawURL, serving it from an in-memory
 // cache for a few minutes. Requests go through the SSRF-guarded client, so
 // feeds on private networks are only reachable when the admin allows it.
-func Fetch(ctx context.Context, rawURL string) (*Feed, error) {
+//
+// When the feed can't be refreshed (the server fails, or answers slower than
+// maxWait), the last good copy is returned marked stale, if there is one.
+func Fetch(ctx context.Context, rawURL string) (*Result, error) {
 	feedURL, err := NormalizeURL(rawURL)
 	if err != nil {
 		return nil, err
 	}
 
-	cacheMu.Lock()
-	if e, ok := cache[feedURL]; ok && time.Now().Before(e.expires) {
-		cacheMu.Unlock()
-		return e.feed, e.err
+	if e, ok := lookup(feedURL); ok && time.Now().Before(e.expires) {
+		return e.result()
 	}
-	cacheMu.Unlock()
 
-	v, err, _ := flight.Do(feedURL, func() (any, error) {
-		// Detached from the caller so one aborted request does not fail the
-		// other callers sharing this fetch.
+	ch := flight.DoChan(feedURL, func() (any, error) {
+		// Detached from the caller so one aborted (or impatient) request does
+		// not fail the other callers sharing this fetch, and a slow download
+		// still lands in the cache for the next request.
 		feed, err := download(context.WithoutCancel(ctx), feedURL)
-		store(feedURL, feed, err)
-		return feed, err
+		return store(feedURL, feed, err), nil
 	})
-	if err != nil {
-		return nil, err
+
+	timer := time.NewTimer(maxWait)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.Val.(cacheEntry).result()
+	case <-timer.C:
+		if e, ok := lookup(feedURL); ok && e.feed != nil {
+			return &Result{Feed: e.feed, FetchedAt: e.fetchedAt, Stale: true, Err: errSlow}, nil
+		}
+		return nil, errSlow
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return v.(*Feed), nil
 }
 
-// Invalidate drops a cached feed, so the next Fetch reloads it.
+// Invalidate makes the next Fetch reload a feed. Its last good copy stays as
+// a fallback in case that fails.
 func Invalidate(rawURL string) {
 	feedURL, err := NormalizeURL(rawURL)
 	if err != nil {
 		return
 	}
 	cacheMu.Lock()
-	delete(cache, feedURL)
+	if e, ok := cache[feedURL]; ok {
+		e.expires = time.Time{}
+	}
 	cacheMu.Unlock()
 }
 
-func store(feedURL string, feed *Feed, err error) {
-	ttl := cacheTTL
-	if err != nil {
-		ttl = errorCacheTTL
-	}
+func store(feedURL string, feed *Feed, err error) cacheEntry {
 	now := time.Now()
 
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
-	if len(cache) >= maxCacheEntries {
-		for k, e := range cache {
-			if now.After(e.expires) {
+
+	e := cacheEntry{feed: feed, fetchedAt: now, expires: now.Add(cacheTTL)}
+	if err != nil {
+		e = cacheEntry{err: err, expires: now.Add(errorCacheTTL)}
+		if prev, ok := cache[feedURL]; ok && prev.feed != nil && now.Sub(prev.fetchedAt) < staleTTL {
+			e.feed, e.fetchedAt = prev.feed, prev.fetchedAt
+		}
+	}
+
+	if _, exists := cache[feedURL]; !exists && len(cache) >= maxCacheEntries {
+		for k, old := range cache {
+			if now.After(old.expires) && (old.feed == nil || now.Sub(old.fetchedAt) >= staleTTL) {
 				delete(cache, k)
 			}
 		}
@@ -145,7 +207,8 @@ func store(feedURL string, feed *Feed, err error) {
 			delete(cache, k)
 		}
 	}
-	cache[feedURL] = &cacheEntry{feed: feed, err: err, expires: now.Add(ttl)}
+	cache[feedURL] = &e
+	return e
 }
 
 func download(ctx context.Context, feedURL string) (*Feed, error) {
