@@ -258,6 +258,9 @@ const MODELED = [
 	/^\/user(\/(statistics|settings\/general))?$/,
 ]
 
+/** Requests that can take long because the server waits on another server (a calendar feed). */
+const SLOW = /^\/calendar-subscriptions\/\d+\/events$/
+
 /** Requests the replica can answer. Everything else needs the server, or the cache when reading. */
 function modeled(path: string): boolean {
 	return MODELED.some(re => re.test(path))
@@ -302,6 +305,9 @@ export async function offlineApi<T>(method: string, path: string, opts: RequestO
 			return res
 		} catch (e) {
 			if (!(e instanceof NetworkError) || !replica || opts.auth === false && m !== 'GET') throw e
+			// The server was reached but a calendar feed it loads was too slow:
+			// that says nothing about the connection, so stay online.
+			if (e.delivered && SLOW.test(pathOf(path))) throw e
 			goOffline()
 			// It may have reached the server: applying it again offline could duplicate it.
 			if (m !== 'GET' && e.delivered) throw e

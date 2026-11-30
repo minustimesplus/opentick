@@ -1,6 +1,7 @@
 import {defineStore} from 'pinia'
 import {reactive, ref, shallowRef, watch} from 'vue'
-import {api, fetchAll} from '@/api/client'
+import {api, ApiError, fetchAll, NetworkError} from '@/api/client'
+import {isOffline, onReconnect} from '@/api/offline'
 import type {CalendarSubscription, CalendarSubscriptionEvents} from '@/api/types'
 import {useData} from '@/stores/data'
 import {toast} from '@/lib/toast'
@@ -10,6 +11,10 @@ import {addDays, startOfDay, startOfMonth, startOfWeek} from '@/lib/dates'
 const MERGE = 'application/merge-patch+json'
 /** The server caches feeds for 15 minutes; this only avoids refetching while navigating. */
 const CLIENT_TTL = 5 * 60_000
+/** Events that are not current (an old copy, or answered offline) are asked for again sooner. */
+const STALE_TTL = 60_000
+/** Gaps between automatic retries of calendars that failed to load; the last one repeats. */
+export const RETRY_DELAYS = [5_000, 15_000, 60_000]
 
 export const DEFAULT_CALENDAR_COLOR = '12B886'
 
@@ -32,6 +37,17 @@ export interface CalEvent {
 	archived: boolean
 	color: string
 }
+
+/**
+ * Why a subscription's events are not current:
+ * - offline: the server can't be reached; `cached` when older events are shown.
+ * - stale: the server could not refresh the feed and sent its last good copy.
+ * - error: the feed could not be loaded at all.
+ */
+export type CalendarStatus =
+	| {kind: 'offline', cached: boolean}
+	| {kind: 'stale', reason: string, fetchedAt: Date | null}
+	| {kind: 'error', reason: string}
 
 export function calendarColor(sub?: CalendarSubscription | null): string {
 	return '#' + (sub?.hex_color?.replace(/^#/, '') || DEFAULT_CALENDAR_COLOR)
@@ -77,21 +93,26 @@ export const useCalendars = defineStore('calendars', () => {
 	const data = useData()
 	const subscriptions = ref<CalendarSubscription[]>([])
 	const loaded = ref(false)
-	/** Why a subscription's feed could not be loaded, by subscription id. */
-	const errors = reactive(new Map<number, string>())
+	/** Why a subscription's shown events are not current, by subscription id. */
+	const problems = reactive(new Map<number, CalendarStatus>())
 	/** Events of the most recently requested range, by subscription id. */
 	const events = shallowRef(new Map<number, CalEvent[]>())
-	const cache = new Map<string, {at: number, events: CalEvent[], name: string}>()
+	const cache = new Map<string, {at: number, ttl: number, events: CalEvent[], status: CalendarStatus | null}>()
 	/** Bumped whenever the cache changes, so `cachedEvents` callers recompute. */
 	const cacheVersion = ref(0)
 	/** Subscriptions created without a name: they take the feed's own name once known. */
 	const autoNamed = new Set<number>()
 	let latestRequest = 0
+	/** The range the calendar shows, so it can be loaded again when something failed. */
+	let shown: {start: Date, end: Date, ids: number[]} | null = null
+	let retryTimer: ReturnType<typeof setTimeout> | undefined
+	let retryStep = 0
 
 	function reset() {
+		stopRetrying()
 		subscriptions.value = []
 		loaded.value = false
-		errors.clear()
+		problems.clear()
 		events.value = new Map()
 		cache.clear()
 		cacheVersion.value++
@@ -103,13 +124,30 @@ export const useCalendars = defineStore('calendars', () => {
 		if (!authed) reset()
 	})
 
+	// Back online (desktop app): what was answered offline may be incomplete.
+	onReconnect(() => {
+		if (!data.authed) return
+		load(true).then(() => refreshShown(true)).catch(() => {})
+	})
+
+	// Coming back to the app (e.g. after the laptop slept): retry right away.
+	window.addEventListener('focus', () => {
+		if (data.authed) refreshShown(true)
+	})
+
 	let loading: Promise<void> | null = null
 
-	/** Loads the subscriptions. Quiet loads (background preloads) don't toast errors. */
+	/**
+	 * Loads the subscriptions. Quiet loads (background preloads) don't toast errors.
+	 * Called again on every refresh, so subscriptions added elsewhere show up.
+	 */
 	function load(quiet = false): Promise<void> {
 		loading ??= fetchAll<CalendarSubscription>('/calendar-subscriptions')
 			.then(subs => {
-				subscriptions.value = subs
+				// Offline, the desktop app answers from what it kept, or with an
+				// empty list when it kept nothing: don't let that hide the calendars.
+				if (isOffline() && !subs.length && subscriptions.value.length) return
+				if (JSON.stringify(subs) !== JSON.stringify(subscriptions.value)) subscriptions.value = subs
 				loaded.value = true
 			})
 			.catch(e => {
@@ -127,9 +165,9 @@ export const useCalendars = defineStore('calendars', () => {
 		return `${sub.id}|${sub.url}|${start.toISOString()}|${end.toISOString()}`
 	}
 
-	function cached(sub: CalendarSubscription, start: Date, end: Date): CalEvent[] | undefined {
+	function cached(sub: CalendarSubscription, start: Date, end: Date): Loaded | undefined {
 		const hit = cache.get(cacheKey(sub, start, end))
-		return hit && Date.now() - hit.at < CLIENT_TTL ? hit.events : undefined
+		return hit && Date.now() - hit.at < hit.ttl ? hit : undefined
 	}
 
 	/** Cached events regardless of age, shown while a fresh copy loads. */
@@ -137,11 +175,14 @@ export const useCalendars = defineStore('calendars', () => {
 		return cache.get(cacheKey(sub, start, end))?.events
 	}
 
-	/** Requests in flight by cache key, so a prefetch and a navigation share one request. */
-	const inflight = new Map<string, Promise<CalEvent[]>>()
+	interface Loaded {events: CalEvent[], status: CalendarStatus | null}
 
-	function fetchEvents(sub: CalendarSubscription, start: Date, end: Date): Promise<CalEvent[]> {
-		const hit = cached(sub, start, end)
+	/** Requests in flight by cache key, so a prefetch and a navigation share one request. */
+	const inflight = new Map<string, Promise<Loaded>>()
+
+	/** `force` skips the client cache (not a request already in flight). */
+	function fetchEvents(sub: CalendarSubscription, start: Date, end: Date, force = false): Promise<Loaded> {
+		const hit = force ? undefined : cached(sub, start, end)
 		if (hit) return Promise.resolve(hit)
 		const key = cacheKey(sub, start, end)
 		let pending = inflight.get(key)
@@ -152,10 +193,14 @@ export const useCalendars = defineStore('calendars', () => {
 		return pending
 	}
 
-	async function requestEvents(sub: CalendarSubscription, start: Date, end: Date, key: string): Promise<CalEvent[]> {
+	async function requestEvents(sub: CalendarSubscription, start: Date, end: Date, key: string): Promise<Loaded> {
 		const res = await api<CalendarSubscriptionEvents>('GET', `/calendar-subscriptions/${sub.id}/events`, {
 			query: {from: start.toISOString(), to: end.toISOString(), timezone},
 		})
+		// The desktop app answered from what it kept the last time it was online.
+		const status: CalendarStatus | null = isOffline() ? {kind: 'offline', cached: true}
+			: res?.stale ? {kind: 'stale', reason: res.stale_reason ?? '', fetchedAt: res.fetched_at ? new Date(res.fetched_at) : null}
+			: null
 		const list = (res?.events ?? []).map(e => ({
 			key: `${sub.id}:${e.id}`,
 			id: e.id,
@@ -171,25 +216,79 @@ export const useCalendars = defineStore('calendars', () => {
 			archived: !!e.archived,
 			color: '',
 		}))
-		cache.set(key, {at: Date.now(), events: list, name: res?.calendar_name ?? ''})
+		cache.set(key, {at: Date.now(), ttl: status ? STALE_TTL : CLIENT_TTL, events: list, status})
 		cacheVersion.value++
-		if (autoNamed.has(sub.id) && res?.calendar_name) {
+		if (!status && autoNamed.has(sub.id) && res?.calendar_name) {
 			autoNamed.delete(sub.id)
 			update(sub.id, {title: res.calendar_name})
 		}
-		return list
+		return {events: list, status}
 	}
 
-	/** Loads the events of the given subscriptions overlapping [start, end). */
-	async function loadEvents(start: Date, end: Date, ids: number[]) {
-		const request = ++latestRequest
+	function failure(e: unknown, cached: boolean): CalendarStatus {
+		if (e instanceof NetworkError && !e.delivered) return {kind: 'offline', cached}
+		if (e instanceof ApiError && e.status === 503 && isOffline()) return {kind: 'offline', cached}
+		return {kind: 'error', reason: String((e as Error)?.message ?? e)}
+	}
+
+	function setStatus(id: number, status: CalendarStatus | null) {
+		if (status) problems.set(id, status)
+		else problems.delete(id)
+	}
+
+	function stopRetrying() {
+		clearTimeout(retryTimer)
+		retryTimer = undefined
+		retryStep = 0
+	}
+
+	/** Loads the shown range again while some of it failed or is not current, waiting longer each time. */
+	function scheduleRetry() {
+		clearTimeout(retryTimer)
+		if (!shown || !shown.ids.some(id => problems.has(id))) {
+			stopRetrying()
+			return
+		}
+		const delay = RETRY_DELAYS[Math.min(retryStep, RETRY_DELAYS.length - 1)]
+		retryStep++
+		retryTimer = setTimeout(() => {
+			retryTimer = undefined
+			if (shown) loadEvents(shown.start, shown.end, shown.ids, true)
+		}, delay)
+	}
+
+	/**
+	 * Loads the shown range again if anything in it failed or expired. `now`
+	 * (on reconnect, window focus) skips the wait of a pending retry.
+	 */
+	function refreshShown(now = false) {
+		if (!shown) return
+		const {start, end, ids} = shown
 		const subs = subscriptions.value.filter(s => ids.includes(s.id))
+		const due = subs.some(s => problems.has(s.id) || !cached(s, start, end))
+		if (!due) return
+		if (now) retryStep = 0
+		if (now || !retryTimer) loadEvents(start, end, ids, true)
+	}
+
+	/**
+	 * Loads the events of the given subscriptions overlapping [start, end), the
+	 * range the calendar shows. Failed calendars are retried on their own.
+	 */
+	async function loadEvents(start: Date, end: Date, ids: number[], retry = false) {
+		const request = ++latestRequest
+		if (!retry) retryStep = 0
+		shown = {start, end, ids}
+		const subs = subscriptions.value.filter(s => ids.includes(s.id))
+		// A retry asks again for what is not current, even if cached a moment ago.
+		const force = (id: number) => retry && problems.has(id)
 		// Everything already cached (e.g. prefetched): swap synchronously so the
 		// grid never renders a frame without its events.
-		const hits = subs.map(sub => [sub.id, cached(sub, start, end)] as const)
-		if (hits.every(([, list]) => list)) {
-			for (const sub of subs) errors.delete(sub.id)
-			events.value = new Map(hits as [number, CalEvent[]][])
+		const hits = subs.map(sub => [sub.id, force(sub.id) ? undefined : cached(sub, start, end)] as const)
+		if (hits.every(([, hit]) => hit)) {
+			for (const [id, hit] of hits) setStatus(id, hit!.status)
+			events.value = new Map(hits.map(([id, hit]) => [id, hit!.events]))
+			scheduleRetry()
 			return
 		}
 		// Everything cached but some of it expired: show the old events right
@@ -198,17 +297,24 @@ export const useCalendars = defineStore('calendars', () => {
 		if (old.every(([, list]) => list)) events.value = new Map(old as [number, CalEvent[]][])
 		const results = await Promise.all(subs.map(async sub => {
 			try {
-				const list = await fetchEvents(sub, start, end)
-				errors.delete(sub.id)
-				return [sub.id, list] as const
+				const hit = await fetchEvents(sub, start, end, force(sub.id))
+				return [sub.id, hit.events, hit.status] as const
 			} catch (e) {
-				errors.set(sub.id, String((e as Error).message))
-				return [sub.id, stale(sub, start, end) ?? [] as CalEvent[]] as const
+				const old = stale(sub, start, end)
+				return [sub.id, old ?? [] as CalEvent[], failure(e, !!old)] as const
 			}
 		}))
 		// Navigating quickly fires overlapping requests; only the latest may land.
 		if (request !== latestRequest) return
-		events.value = new Map(results)
+		for (const [id, , status] of results) setStatus(id, status)
+		events.value = new Map(results.map(([id, list]) => [id, list]))
+		scheduleRetry()
+	}
+
+	/** The calendar closed: stop retrying in the background. */
+	function leave() {
+		shown = null
+		stopRetrying()
 	}
 
 	/**
@@ -240,8 +346,10 @@ export const useCalendars = defineStore('calendars', () => {
 	 * Cheap to call repeatedly: fresh ranges are served from the cache.
 	 */
 	async function preload() {
-		if (!loaded.value) await load(true)
+		await load(true)
 		if (!loaded.value) return
+		// The calendar is open: load again what failed or expired meanwhile.
+		refreshShown()
 		const hidden = new Set(prefs.calendarHiddenSubs)
 		const ids = subscriptions.value.filter(s => !hidden.has(s.id)).map(s => s.id)
 		if (!ids.length) return
@@ -309,7 +417,7 @@ export const useCalendars = defineStore('calendars', () => {
 		try {
 			await api('DELETE', `/calendar-subscriptions/${id}`)
 			subscriptions.value = subscriptions.value.filter(s => s.id !== id)
-			errors.delete(id)
+			problems.delete(id)
 			const next = new Map(events.value)
 			next.delete(id)
 			events.value = next
@@ -318,5 +426,5 @@ export const useCalendars = defineStore('calendars', () => {
 		}
 	}
 
-	return {subscriptions, loaded, errors, events, load, subscription, loadEvents, prefetchEvents, cachedEvents, preload, setArchived, create, update, remove}
+	return {subscriptions, loaded, problems, events, load, subscription, loadEvents, leave, prefetchEvents, cachedEvents, preload, setArchived, create, update, remove}
 })

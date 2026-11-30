@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed, onMounted, ref, watch} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {
-	AlertCircle, Archive, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Inbox, ListTodo, MapPin, Menu,
+	AlertCircle, Archive, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, ExternalLink, Inbox, ListTodo, MapPin, Menu,
 	MoreHorizontal, PanelLeft, Pencil, Plus, Repeat,
 } from 'lucide-vue-next'
 import TimeGrid from '@/components/calendar/TimeGrid.vue'
@@ -16,12 +16,12 @@ import TaskCheckbox from '@/components/TaskCheckbox.vue'
 import SubscriptionDialog from '@/components/SubscriptionDialog.vue'
 import type {CalendarSubscription, Task} from '@/api/types'
 import {useData} from '@/stores/data'
-import {AGENDA_DAYS, calendarColor, eventRangeFor, useCalendars, type CalEvent} from '@/stores/calendars'
+import {AGENDA_DAYS, calendarColor, eventRangeFor, useCalendars, type CalendarStatus, type CalEvent} from '@/stores/calendars'
 import {useShortcuts} from '@/lib/shortcuts'
 import {prefs} from '@/lib/prefs'
 import {t} from '@/lib/i18n'
 import {
-	addDays, addMonths, dateKey, fmtLongDate, fmtMonthYear, fmtTime, getSchedule, isSameDay, schedulePatch, startOfDay,
+	addDays, addMonths, dateKey, fmtLongDate, fmtMonthYear, fmtRelativeDay, fmtTime, getSchedule, isSameDay, schedulePatch, startOfDay,
 	startOfMonth, startOfWeek,
 } from '@/lib/dates'
 import {hasColor, projectColor, splitEmoji} from '@/lib/tasks'
@@ -120,6 +120,17 @@ const visibleTasks = computed<Task[]>(() => {
 onMounted(() => {
 	if (!calendars.loaded) calendars.load()
 })
+onBeforeUnmount(() => calendars.leave())
+
+/** The tooltip of a subscription whose events are not current. */
+function statusTitle(status: CalendarStatus): string {
+	if (status.kind === 'offline') return t(status.cached ? 'calendarOfflineCached' : 'calendarOffline')
+	if (status.kind === 'error') return status.reason ? t('calendarErrorRetrying', {reason: status.reason}) : t('calendarError')
+	const reason = status.reason || t('calendarError')
+	return status.fetchedAt
+		? t('calendarStale', {reason, time: `${fmtRelativeDay(status.fetchedAt)} ${fmtTime(status.fetchedAt)}`})
+		: t('calendarStaleUnknown', {reason})
+}
 
 const hiddenSubs = computed(() => new Set(prefs.calendarHiddenSubs))
 const visibleSubs = computed(() => calendars.subscriptions.filter(s => !hiddenSubs.value.has(s.id)))
@@ -371,7 +382,11 @@ const addDefaults = computed(() => {
 			<div v-for="sub in calendars.subscriptions" :key="'s' + sub.id" class="side-row sub-row" role="button" tabindex="0" @click="toggleSub(sub.id)" @keydown.enter="toggleSub(sub.id)">
 				<CalendarDays :size="15" class="ic" />
 				<span class="name" :title="sub.title">{{ sub.title }}</span>
-				<span v-if="calendars.errors.has(sub.id)" class="sub-error" :title="calendars.errors.get(sub.id) || t('calendarError')"><AlertCircle :size="15" /></span>
+				<span v-if="calendars.problems.get(sub.id)" class="sub-error" :class="calendars.problems.get(sub.id)!.kind" :title="statusTitle(calendars.problems.get(sub.id)!)">
+					<CloudOff v-if="calendars.problems.get(sub.id)!.kind === 'offline'" :size="15" />
+					<Clock v-else-if="calendars.problems.get(sub.id)!.kind === 'stale'" :size="15" />
+					<AlertCircle v-else :size="15" />
+				</span>
 				<button class="sub-edit" :title="t('editCalendar')" @click.stop="subDialog = {subscription: sub}"><Pencil :size="13" /></button>
 				<span class="cdot" :style="{background: calendarColor(sub)}" />
 				<span class="box" :class="{on: !hiddenSubs.has(sub.id)}"><Check v-if="!hiddenSubs.has(sub.id)" :size="12" /></span>
@@ -604,6 +619,11 @@ const addDefaults = computed(() => {
 	display: inline-flex;
 	color: var(--danger);
 	flex-shrink: 0;
+}
+
+.sub-error.offline,
+.sub-error.stale {
+	color: var(--text-3);
 }
 
 .evp-rec {

@@ -19,6 +19,9 @@ const PREFERRED_PORT = 45780
 const UPDATE_CHECK_INTERVAL = 4 * 60 * 60 * 1000
 // Idle time (no bytes either way) before a proxied API request is given up.
 const UPSTREAM_TIMEOUT = 15 * 1000
+// Requests where the server itself waits on another server (calendar feeds).
+const SLOW_UPSTREAM_TIMEOUT = 40 * 1000
+const SLOW_PATH = /^\/api\/v[12]\/calendar-subscriptions\/\d+\/events$/
 // How long connecting to the server may take before it counts as unreachable.
 const CONNECT_TIMEOUT = 6 * 1000
 const REPO = {owner: 'minustimesplus', repo: 'opentick'}
@@ -155,7 +158,10 @@ function proxyApi(req, res) {
 	})
 	// Fail requests to an unreachable server instead of leaving the page
 	// waiting forever: the login screen needs /info to let the user switch servers.
-	upstream.setTimeout(UPSTREAM_TIMEOUT, () => upstream.destroy(new Error('timed out')))
+	// Calendar feeds are downloaded by the server while the request waits;
+	// newer servers answer within about 10 s, older ones can take up to 30 s.
+	const timeout = SLOW_PATH.test(new URL(req.url, 'http://x').pathname) ? SLOW_UPSTREAM_TIMEOUT : UPSTREAM_TIMEOUT
+	upstream.setTimeout(timeout, () => upstream.destroy(new Error('timed out')))
 	let connected = false
 	const connectTimer = setTimeout(() => {
 		if (!connected) upstream.destroy(new Error('timed out'))

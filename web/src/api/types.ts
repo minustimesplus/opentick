@@ -289,6 +289,11 @@ export interface CalendarSubscriptionEvents {
 	subscription_id: number
 	calendar_name: string
 	events: ExternalEvent[] | null
+	/** When the server downloaded the feed. Missing from older servers. */
+	fetched_at?: string
+	/** The feed could not be refreshed; these events are its last good copy. */
+	stale?: boolean
+	stale_reason?: string
 }
 
 export type ApiPermissions = Record<string, string[]>
