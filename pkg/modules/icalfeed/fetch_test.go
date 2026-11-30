@@ -30,8 +30,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestFetch(t *testing.T) {
-	var hits atomic.Int32
+func TestDownload(t *testing.T) {
+	var hits, flaky atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		switch r.URL.Path {
@@ -39,6 +39,16 @@ func TestFetch(t *testing.T) {
 			w.Header().Set("Content-Type", "text/calendar")
 			_, _ = w.Write(calendar(`UID:a
 DTSTART:20261016T090000Z`))
+		case "/flaky.ics":
+			// Fails once, then works.
+			if flaky.Add(1) == 1 {
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write(calendar(`UID:a
+DTSTART:20261016T090000Z`))
+		case "/down.ics":
+			http.Error(w, "down", http.StatusServiceUnavailable)
 		case "/html":
 			_, _ = w.Write([]byte("<html></html>"))
 		default:
@@ -47,9 +57,13 @@ DTSTART:20261016T090000Z`))
 	}))
 	defer srv.Close()
 
+	oldWait := retryWait
+	retryWait = time.Millisecond
+	defer func() { retryWait = oldWait }()
+
 	t.Run("blocks private addresses by default", func(t *testing.T) {
 		config.OutgoingRequestsAllowNonRoutableIPs.Set(false)
-		_, err := Fetch(context.Background(), srv.URL+"/blocked.ics")
+		_, _, err := Download(context.Background(), srv.URL+"/blocked.ics")
 		var fe *FetchError
 		require.ErrorAs(t, err, &fe)
 		assert.Equal(t, int32(0), hits.Load())
@@ -58,100 +72,45 @@ DTSTART:20261016T090000Z`))
 	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
 	defer config.OutgoingRequestsAllowNonRoutableIPs.Set(false)
 
-	t.Run("fetches, parses and caches", func(t *testing.T) {
-		before := hits.Load()
-		r, err := Fetch(context.Background(), srv.URL+"/cal.ics")
+	t.Run("downloads and parses", func(t *testing.T) {
+		f, data, err := Download(context.Background(), srv.URL+"/cal.ics")
 		require.NoError(t, err)
-		assert.Equal(t, "Work", r.Feed.Name)
-		assert.False(t, r.Stale)
-		_, err = Fetch(context.Background(), srv.URL+"/cal.ics")
-		require.NoError(t, err)
-		assert.Equal(t, before+1, hits.Load())
+		assert.Equal(t, "Work", f.Name)
+		assert.Contains(t, string(data), "BEGIN:VCALENDAR")
+	})
 
-		Invalidate(srv.URL + "/cal.ics")
-		_, err = Fetch(context.Background(), srv.URL+"/cal.ics")
+	t.Run("tries a failing calendar server once more", func(t *testing.T) {
+		f, _, err := Download(context.Background(), srv.URL+"/flaky.ics")
 		require.NoError(t, err)
+		assert.Equal(t, "Work", f.Name)
+		assert.Equal(t, int32(2), flaky.Load())
+
+		before := hits.Load()
+		_, _, err = Download(context.Background(), srv.URL+"/down.ics")
+		var fe *FetchError
+		require.ErrorAs(t, err, &fe)
+		assert.Contains(t, fe.Reason, "503")
 		assert.Equal(t, before+2, hits.Load())
 	})
 
 	t.Run("http error", func(t *testing.T) {
-		_, err := Fetch(context.Background(), srv.URL+"/missing.ics")
+		before := hits.Load()
+		_, _, err := Download(context.Background(), srv.URL+"/missing.ics")
 		var fe *FetchError
 		require.ErrorAs(t, err, &fe)
 		assert.Contains(t, fe.Reason, "404")
+		assert.Equal(t, before+1, hits.Load(), "a 404 is not tried again")
 	})
 
 	t.Run("not a calendar", func(t *testing.T) {
-		_, err := Fetch(context.Background(), srv.URL+"/html")
+		_, _, err := Download(context.Background(), srv.URL+"/html")
 		var fe *FetchError
 		require.ErrorAs(t, err, &fe)
 		assert.Contains(t, fe.Reason, "iCalendar")
 	})
 
 	t.Run("invalid url", func(t *testing.T) {
-		_, err := Fetch(context.Background(), "ftp://example.com/a.ics")
+		_, _, err := Download(context.Background(), "ftp://example.com/a.ics")
 		require.ErrorIs(t, err, ErrInvalidURL)
-	})
-}
-
-func TestFetchFallback(t *testing.T) {
-	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
-	defer config.OutgoingRequestsAllowNonRoutableIPs.Set(false)
-
-	var failing atomic.Bool
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/slow.ics" {
-			<-release
-		}
-		if failing.Load() {
-			http.Error(w, "down", http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = w.Write(calendar(`UID:a
-DTSTART:20261016T090000Z`))
-	}))
-	defer srv.Close()
-	defer close(release)
-
-	t.Run("serves the last good copy when refreshing fails", func(t *testing.T) {
-		url := srv.URL + "/flaky.ics"
-		first, err := Fetch(context.Background(), url)
-		require.NoError(t, err)
-
-		failing.Store(true)
-		defer failing.Store(false)
-		Invalidate(url)
-		r, err := Fetch(context.Background(), url)
-		require.NoError(t, err)
-		assert.True(t, r.Stale)
-		assert.Equal(t, first.FetchedAt, r.FetchedAt)
-		var fe *FetchError
-		require.ErrorAs(t, r.Err, &fe)
-		assert.Contains(t, fe.Reason, "503")
-	})
-
-	t.Run("fails without an earlier copy", func(t *testing.T) {
-		failing.Store(true)
-		defer failing.Store(false)
-		_, err := Fetch(context.Background(), srv.URL+"/never.ics")
-		var fe *FetchError
-		require.ErrorAs(t, err, &fe)
-	})
-
-	t.Run("stops waiting for a slow feed and keeps downloading", func(t *testing.T) {
-		old := maxWait
-		maxWait = 50 * time.Millisecond
-		defer func() { maxWait = old }()
-
-		url := srv.URL + "/slow.ics"
-		_, err := Fetch(context.Background(), url)
-		require.ErrorIs(t, err, errSlow)
-
-		release <- struct{}{}
-		require.Eventually(t, func() bool {
-			r, err := Fetch(context.Background(), url)
-			return err == nil && !r.Stale
-		}, 2*time.Second, 10*time.Millisecond)
 	})
 }

@@ -89,8 +89,8 @@ fun FeedProblem.describe(zone: ZoneId = ZoneId.systemDefault(), locale: Locale =
         val why = reason.ifBlank { "the calendar server didn't answer" }
         fetchedAt?.let {
             val time = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale).format(it.atZone(zone))
-            "Couldn't refresh this calendar ($why). Showing the copy from $time."
-        } ?: "Couldn't refresh this calendar ($why). Showing the last copy that loaded."
+            "Couldn't refresh this calendar ($why). Showing the copy from $time; the server keeps trying."
+        } ?: "Couldn't refresh this calendar ($why). Showing the last copy that loaded; the server keeps trying."
     }
 }
 
@@ -109,8 +109,9 @@ fun problemOf(e: Exception, cached: Boolean): FeedProblem = when (e) {
  * Loads the events of the user's subscribed calendars (web: Calendar → Subscribe)
  * for the months the calendar tab shows. Feeds are read-only and online only:
  * events are kept in memory for a few minutes, the server caches feeds too.
- * What failed (or is only an old copy) is retried on its own, waiting longer
- * each time, and right away via [retryNow] (app back in front, connection back).
+ * What failed is retried on its own, waiting longer each time, and right away
+ * via [retryNow] (app back in front, connection back). An old copy is checked
+ * once a minute, as the server keeps refreshing it in the background.
  */
 class CalendarFeeds(
     private val source: FeedSource,
@@ -198,7 +199,10 @@ class CalendarFeeds(
             retryStep = 0
             return
         }
-        val wait = retryDelay(retryStep++)
+        // An old copy is only checked once a minute: the server keeps
+        // refreshing the feed in the background and has the news first.
+        val urgent = _listProblem.value != null || _problems.value.values.any { it !is FeedProblem.Stale }
+        val wait = if (urgent) retryDelay(retryStep++) else STALE_TTL_MS
         retryJob = scope.launch(io) {
             delay(wait)
             if (_problems.value.isEmpty() && _listProblem.value == null) return@launch

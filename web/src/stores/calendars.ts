@@ -242,15 +242,22 @@ export const useCalendars = defineStore('calendars', () => {
 		retryStep = 0
 	}
 
-	/** Loads the shown range again while some of it failed or is not current, waiting longer each time. */
+	/**
+	 * Loads the shown range again while some of it failed or is not current.
+	 * What never loaded (or can't reach the server) is retried soon, waiting
+	 * longer each time. An old copy is only checked once a minute: the server
+	 * keeps refreshing the feed in the background and has the news first.
+	 */
 	function scheduleRetry() {
 		clearTimeout(retryTimer)
-		if (!shown || !shown.ids.some(id => problems.has(id))) {
+		const kinds = (shown?.ids ?? []).map(id => problems.get(id)?.kind).filter(Boolean)
+		if (!kinds.length) {
 			stopRetrying()
 			return
 		}
-		const delay = RETRY_DELAYS[Math.min(retryStep, RETRY_DELAYS.length - 1)]
-		retryStep++
+		const urgent = kinds.some(kind => kind !== 'stale')
+		const delay = urgent ? RETRY_DELAYS[Math.min(retryStep, RETRY_DELAYS.length - 1)] : STALE_TTL
+		if (urgent) retryStep++
 		retryTimer = setTimeout(() => {
 			retryTimer = undefined
 			if (shown) loadEvents(shown.start, shown.end, shown.ids, true)
