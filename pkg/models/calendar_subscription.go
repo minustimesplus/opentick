@@ -117,8 +117,11 @@ func (cs *CalendarSubscription) Update(s *xorm.Session, _ web.Auth) error {
 	if _, err := s.ID(cs.ID).Cols("title", "url", "hex_color").Update(cs); err != nil {
 		return err
 	}
-	// Show the effect of a changed url right away instead of after the cache expires.
-	icalfeed.Invalidate(cs.URL)
+	// Saving a subscription also tries its feed again on the next view, e.g.
+	// after the calendar's server was fixed. A new url gets its own copy.
+	if _, err := s.Where(calendarFeedCond(cs.URL)).Cols("next_check").Update(&CalendarFeed{NextCheck: time.Now()}); err != nil {
+		return err
+	}
 	return cs.load(s)
 }
 
@@ -147,8 +150,8 @@ type CalendarSubscriptionEvents struct {
 	SubscriptionID int64             `json:"subscription_id" doc:"The id of the calendar subscription these events belong to."`
 	CalendarName   string            `json:"calendar_name" doc:"The calendar's own name from the feed (X-WR-CALNAME), if it sets one."`
 	Events         []*icalfeed.Event `json:"events" doc:"The event occurrences overlapping the requested range, sorted by start. Recurring events are expanded into one entry per occurrence."`
-	FetchedAt      time.Time         `json:"fetched_at" doc:"When the server downloaded the feed these events come from."`
-	Stale          bool              `json:"stale" doc:"True when the feed could not be refreshed just now (it failed, or the calendar server is slow) and these events come from the last copy that loaded. stale_reason says why."`
+	FetchedAt      time.Time         `json:"fetched_at" doc:"When the server downloaded the feed these events come from. The server refreshes feeds in the background about every 15 minutes."`
+	Stale          bool              `json:"stale" doc:"True when the server's last try to refresh the feed failed, so these events come from the last copy that loaded. stale_reason says why. The server keeps trying in the background."`
 	StaleReason    string            `json:"stale_reason,omitempty" doc:"Why the feed could not be refreshed, when stale is true."`
 }
 
@@ -160,7 +163,7 @@ func (cs *CalendarSubscription) GetEvents(ctx context.Context, from, to time.Tim
 		return nil, ErrCalendarSubscriptionInvalidRange{}
 	}
 
-	res, err := icalfeed.Fetch(ctx, cs.URL)
+	feed, row, err := calendarFeed(ctx, cs.URL)
 	if err != nil {
 		var fe *icalfeed.FetchError
 		if errors.As(err, &fe) {
@@ -174,18 +177,13 @@ func (cs *CalendarSubscription) GetEvents(ctx context.Context, from, to time.Tim
 
 	out := &CalendarSubscriptionEvents{
 		SubscriptionID: cs.ID,
-		CalendarName:   res.Feed.Name,
-		Events:         res.Feed.Expand(from, to, loc),
-		FetchedAt:      res.FetchedAt,
-		Stale:          res.Stale,
+		CalendarName:   feed.Name,
+		Events:         feed.Expand(from, to, loc),
+		FetchedAt:      row.FetchedAt,
+		Stale:          row.Failures > 0,
 	}
-	if res.Stale && res.Err != nil {
-		var fe *icalfeed.FetchError
-		if errors.As(res.Err, &fe) {
-			out.StaleReason = fe.Reason
-		} else {
-			out.StaleReason = "the calendar could not be refreshed"
-		}
+	if out.Stale {
+		out.StaleReason = row.LastError
 	}
 	return out, nil
 }

@@ -316,6 +316,7 @@ func TestCalendarSubscription_GetEvents(t *testing.T) {
 	previous := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
 	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
 	t.Cleanup(func() { config.OutgoingRequestsAllowNonRoutableIPs.Set(previous) })
+	db.LoadAndAssertFixtures(t)
 
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	require.NoError(t, err)
@@ -338,21 +339,36 @@ func TestCalendarSubscription_GetEvents(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, IsErrCalendarSubscriptionFetchFailed(err))
 	})
-	t.Run("falls back to the last good copy", func(t *testing.T) {
+	t.Run("keeps the copy in the database and falls back to it", func(t *testing.T) {
 		cs := &CalendarSubscription{ID: 5, URL: srv.URL + "/flaky.ics"}
 		res, err := cs.GetEvents(context.Background(), from, to, berlin)
 		require.NoError(t, err)
 		assert.False(t, res.Stale)
 		assert.False(t, res.FetchedAt.IsZero())
 
+		// The calendar's server goes down and the background refresh fails.
 		down.Store(true)
 		defer down.Store(false)
-		icalfeed.Invalidate(cs.URL)
+		r := <-refreshCalendarFeed(cs.URL)
+		require.Error(t, r.Err)
+
+		// A restart forgets the parsed copies; the stored one still answers.
+		parsedFeedsMu.Lock()
+		parsedFeeds = map[string]parsedFeed{}
+		parsedFeedsMu.Unlock()
 		res, err = cs.GetEvents(context.Background(), from, to, berlin)
 		require.NoError(t, err)
 		assert.True(t, res.Stale)
 		assert.Contains(t, res.StaleReason, "503")
 		require.Len(t, res.Events, 5)
+
+		// Back up: the next refresh clears the stale flag.
+		down.Store(false)
+		r = <-refreshCalendarFeed(cs.URL)
+		require.NoError(t, r.Err)
+		res, err = cs.GetEvents(context.Background(), from, to, berlin)
+		require.NoError(t, err)
+		assert.False(t, res.Stale)
 	})
 	t.Run("invalid range", func(t *testing.T) {
 		cs := &CalendarSubscription{ID: 5, URL: srv.URL + "/cal.ics"}
@@ -361,4 +377,60 @@ func TestCalendarSubscription_GetEvents(t *testing.T) {
 		_, err = cs.GetEvents(context.Background(), from, from.AddDate(2, 0, 0), berlin)
 		assert.True(t, IsErrCalendarSubscriptionInvalidRange(err))
 	})
+}
+
+func TestRefreshDueCalendarFeeds(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261016T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+	}))
+	defer srv.Close()
+	previous := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set(true)
+	t.Cleanup(func() { config.OutgoingRequestsAllowNonRoutableIPs.Set(previous) })
+	db.LoadAndAssertFixtures(t)
+
+	// Two of the three subscriptions share a feed.
+	s := db.NewSession()
+	// Copies other tests left behind.
+	_, err := s.Where("1 = 1").Delete(&CalendarFeed{})
+	require.NoError(t, err)
+	_, err = s.Exec("UPDATE calendar_subscriptions SET url = ? WHERE id IN (1, 3)", srv.URL+"/shared.ics")
+	require.NoError(t, err)
+	_, err = s.Exec("UPDATE calendar_subscriptions SET url = ? WHERE id = 2", srv.URL+"/own.ics")
+	require.NoError(t, err)
+	// A copy nobody subscribes to anymore.
+	_, err = s.Insert(&CalendarFeed{URLHash: calendarFeedHash("https://gone.example.com/a.ics"), URL: "https://gone.example.com/a.ics", CheckedAt: time.Now().Add(-2 * time.Hour)})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+
+	now := time.Now()
+	require.NoError(t, refreshDueCalendarFeeds(now))
+	assert.Equal(t, int32(2), hits.Load(), "one download per feed")
+
+	rows := []*CalendarFeed{}
+	require.NoError(t, db.NewReadSession().Find(&rows))
+	require.Len(t, rows, 2, "the unused copy is gone")
+	for _, r := range rows {
+		assert.NotEmpty(t, r.Data)
+		assert.Zero(t, r.Failures)
+		assert.True(t, r.NextCheck.After(now.Add(10*time.Minute)), "next check in about 15 minutes")
+	}
+
+	// Nothing is due a minute later.
+	require.NoError(t, refreshDueCalendarFeeds(now.Add(time.Minute)))
+	assert.Equal(t, int32(2), hits.Load())
+	// Everything is after 15 minutes.
+	require.NoError(t, refreshDueCalendarFeeds(now.Add(16*time.Minute)))
+	assert.Equal(t, int32(4), hits.Load())
+}
+
+func TestCalendarFeedBackoff(t *testing.T) {
+	assert.Equal(t, time.Minute, calendarFeedBackoff(1))
+	assert.Equal(t, 2*time.Minute, calendarFeedBackoff(2))
+	assert.Equal(t, 16*time.Minute, calendarFeedBackoff(5))
+	assert.Equal(t, 30*time.Minute, calendarFeedBackoff(6))
+	assert.Equal(t, 30*time.Minute, calendarFeedBackoff(50))
 }

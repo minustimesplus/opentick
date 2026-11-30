@@ -85,6 +85,7 @@ func GetTables() []interface{} {
 		&UserInviteLinkTeam{},
 		&CalendarSubscription{},
 		&CalendarEventArchive{},
+		&CalendarFeed{},
 		&Habit{},
 		&HabitCheckin{},
 		&Weight{},

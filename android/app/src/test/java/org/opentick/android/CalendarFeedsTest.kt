@@ -129,8 +129,11 @@ class CalendarFeedsTest {
         assertEquals("timed out", problem.reason)
         assertEquals(Instant.parse("2026-12-02T08:00:00Z"), problem.fetchedAt)
 
-        // A retry asks again although the old copy is cached.
-        advanceTimeBy(CalendarFeeds.RETRY_DELAYS_MS[0] + 1)
+        // The server keeps refreshing it: no quick retries, a check a minute later.
+        advanceTimeBy(CalendarFeeds.RETRY_DELAYS_MS[1] + 1)
+        assertEquals(1, source.calls)
+        advanceTimeBy(CalendarFeeds.STALE_TTL_MS)
+        assertEquals(2, source.calls)
         assertTrue(feeds.problems.value.isEmpty())
         assertEquals(listOf("Standup"), titles())
     }
@@ -166,7 +169,9 @@ class CalendarFeedsTest {
     @Test
     fun describesProblems() {
         val stale = FeedProblem.Stale("timed out", Instant.parse("2026-12-02T08:00:00Z"))
-        assertTrue(stale.describe(ZoneOffset.UTC, Locale.US).startsWith("Couldn't refresh this calendar (timed out). Showing the copy from 12/2/26"))
+        val text = stale.describe(ZoneOffset.UTC, Locale.US)
+        assertTrue(text, text.startsWith("Couldn't refresh this calendar (timed out). Showing the copy from 12/2/26"))
+        assertTrue(text.endsWith("the server keeps trying."))
         assertEquals("You're offline. Showing the events loaded last time.", FeedProblem.Offline(true).describe())
         assertEquals("Couldn't load this calendar: 404. Trying again automatically.", FeedProblem.Failed("404").describe())
     }

@@ -168,8 +168,11 @@ describe('useCalendars recovery', () => {
 		expect(store.events.get(1)?.map(e => e.title)).toEqual(['Old standup'])
 		expect(store.problems.get(1)).toEqual({kind: 'stale', reason: 'timed out', fetchedAt: new Date('2026-11-29T08:00:00Z')})
 
-		// A retry asks again although the stale copy is cached.
-		await vi.advanceTimersByTimeAsync(RETRY_DELAYS[0])
+		// The server keeps refreshing it: no quick retries, a check a minute later.
+		await vi.advanceTimersByTimeAsync(RETRY_DELAYS[1])
+		expect(client.api).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(60_000 - RETRY_DELAYS[1])
+		expect(client.api).toHaveBeenCalledTimes(2)
 		expect(store.problems.has(1)).toBe(false)
 		expect(store.events.get(1)?.map(e => e.title)).toEqual(['Standup'])
 	})
