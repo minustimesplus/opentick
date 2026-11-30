@@ -281,7 +281,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
     internal fun cancelNotification() = NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
 
     companion object {
-        const val FEED_URL = "https://github.com/minustimesplus/opentick/releases/latest/download/latest-android.json"
+        const val FEED_URL = "https://github.com/minustimesplus/opentick-releases/releases/latest/download/latest-android.json"
         const val CHANNEL = "updates"
         private const val NOTIFICATION_ID = 0x0FE7
 
