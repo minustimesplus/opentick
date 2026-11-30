@@ -1,10 +1,13 @@
 name: Desktop release
 
 # Builds the web/ frontend into the Electron shell in web-desktop/ for Linux
-# x64, plus the Android app in android/, then publishes one GitHub release with
-# the packages and the latest*.yml feed for electron-updater on every push to
-# main. The server image for the same version goes to ghcr.io/<owner>/opentick
-# and, when HEROKU_APP_NAME / HEROKU_API_KEY are set, to the hosted Heroku app.
+# x64, plus the Android app in android/, then publishes one GitHub release to
+# RELEASES_REPO (a separate public repo, using RELEASES_REPO_TOKEN) with the
+# packages and the latest*.yml feed for electron-updater on every push to main.
+# The source repo is also tagged so changelog/build.mjs and release notes keep
+# working. The server image for the same version goes to
+# ghcr.io/<owner>/opentick and, when HEROKU_APP_NAME / HEROKU_API_KEY are set,
+# to the hosted Heroku app.
 #
 # Private repository: runner minutes are billed (macOS 10x, Windows 2x), so
 # only the platforms actually in use are built.
@@ -28,6 +31,7 @@ permissions:
 
 env:
   VERSION: 0.1.${{ github.run_number }}
+  RELEASES_REPO: minustimesplus/opentick-releases
 
 jobs:
   build:
@@ -118,7 +122,7 @@ jobs:
             jq -n \
               --argjson versionCode "${{ github.run_number }}" \
               --arg versionName "$VERSION" \
-              --arg url "https://github.com/${{ github.repository }}/releases/download/desktop-v$VERSION/$apk" \
+              --arg url "https://github.com/$RELEASES_REPO/releases/download/desktop-v$VERSION/$apk" \
               --arg sha256 "$(sha256sum "dist/$apk" | cut -d' ' -f1)" \
               --argjson size "$(stat -c%s "dist/$apk")" \
               '{versionCode: $versionCode, versionName: $versionName, url: $url, sha256: $sha256, size: $size}' \
@@ -247,8 +251,12 @@ jobs:
 
       - name: Publish release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::RELEASES_REPO_TOKEN secret is not set; cannot publish release to $RELEASES_REPO."
+            exit 1
+          fi
           previous=$(git describe --tags --match 'desktop-v*' --abbrev=0 2>/dev/null || true)
           {
             echo "Built from ${GITHUB_SHA::8}."
@@ -261,7 +269,11 @@ jobs:
             git log --no-merges --format='- %s' ${previous:+$previous..}HEAD | head -50
           } > notes.md
           gh release create "desktop-v$VERSION" dist/* \
-            --target "$GITHUB_SHA" \
+            --repo "$RELEASES_REPO" \
             --title "OpenTick $VERSION" \
             --notes-file notes.md \
             --latest
+          # Keep desktop-v* tags in the source repo so subsequent release notes
+          # and changelog-pages.yml still know where each release starts.
+          git tag "desktop-v$VERSION" "$GITHUB_SHA"
+          git push origin "desktop-v$VERSION"

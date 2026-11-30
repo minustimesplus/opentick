@@ -13,7 +13,7 @@ export type UpdateCheck =
 	| {status: 'unknown', version: string, url: string}
 	| {status: 'error', message: string}
 
-const LATEST_RELEASE_URL = 'https://api.github.com/repos/minustimesplus/opentick/releases/latest'
+const LATEST_RELEASE_URL = 'https://api.github.com/repos/minustimesplus/opentick-releases/releases/latest'
 
 /** Leading "x.y.z" of a version or release tag, e.g. "0.1.34-2-gabc1234" → [0, 1, 34]. */
 function parseVersion(version: string): number[] | null {

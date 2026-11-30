@@ -24,7 +24,7 @@ const SLOW_UPSTREAM_TIMEOUT = 40 * 1000
 const SLOW_PATH = /^\/api\/v[12]\/calendar-subscriptions\/\d+\/events$/
 // How long connecting to the server may take before it counts as unreachable.
 const CONNECT_TIMEOUT = 6 * 1000
-const REPO = {owner: 'minustimesplus', repo: 'opentick'}
+const REPO = {owner: 'minustimesplus', repo: 'opentick-releases'}
 // First-party OAuth client id for signing in through the system browser.
 const OAUTH_CLIENT_ID = 'opentick-desktop'
 // How long the browser sign in may take before it is given up.

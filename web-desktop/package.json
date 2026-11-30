@@ -77,7 +77,7 @@
     "publish": {
       "provider": "github",
       "owner": "minustimesplus",
-      "repo": "opentick"
+      "repo": "opentick-releases"
     }
   },
   "devDependencies": {

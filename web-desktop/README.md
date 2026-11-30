@@ -35,8 +35,11 @@ Builds are unsigned. Windows SmartScreen and macOS Gatekeeper warn on first
 launch, and macOS auto-updates won't install until the app is signed with an
 Apple Developer ID.
 
-While the repository is private, the updater needs a GitHub token with read
-access to its contents in `~/.config/OpenTick/update-token`.
+Releases are published to the public `minustimesplus/opentick-releases`
+repository (using the `RELEASES_REPO_TOKEN` secret), so auto-updates work
+without a token even when the source repository is private. If you point the
+updater at a private releases repository, put a GitHub token with read access
+to its contents in `~/.config/OpenTick/update-token`.
 
 ## Development
 
