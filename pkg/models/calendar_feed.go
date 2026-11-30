@@ -108,6 +108,9 @@ var (
 	// Parsed copies by url hash, so a calendar isn't parsed again on every request.
 	parsedFeeds = map[string]parsedFeed{}
 	feedFlight  singleflight.Group
+	// Downloads run in parallel, but their results are saved one at a time:
+	// SQLite refuses concurrent writes ("database table is locked").
+	saveCalendarFeedMu sync.Mutex
 )
 
 func rememberParsedFeed(hash string, feed *icalfeed.Feed, fetchedAt time.Time) {
@@ -171,7 +174,7 @@ func refreshCalendarFeed(feedURL string) <-chan singleflight.Result {
 		feed, data, dlErr := icalfeed.Download(ctx, feedURL)
 		row, err := saveCalendarFeed(feedURL, hash, data, dlErr)
 		if err != nil {
-			log.Errorf("Could not save calendar feed %d: %s", row.ID, err)
+			log.Errorf("Could not save the copy of a calendar feed: %s", err)
 		}
 		if dlErr != nil {
 			return feedRefresh{row: row}, dlErr
@@ -184,6 +187,8 @@ func refreshCalendarFeed(feedURL string) <-chan singleflight.Result {
 // saveCalendarFeed records the outcome of downloading a feed: the new copy,
 // or why it failed and when to try again.
 func saveCalendarFeed(feedURL, hash string, data []byte, dlErr error) (*CalendarFeed, error) {
+	saveCalendarFeedMu.Lock()
+	defer saveCalendarFeedMu.Unlock()
 	s := db.NewSession()
 	defer s.Close()
 
