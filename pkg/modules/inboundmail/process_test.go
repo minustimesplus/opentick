@@ -200,9 +200,10 @@ func TestProcess_Update(t *testing.T) {
 
 func TestProcess_DeleteRepeating(t *testing.T) {
 	h := setupMail(t)
-	require.Contains(t, h.send(address(0), "", "add: Team sync\ndate: 2026-11-16 09:00\nduration: 30m\nrepeat: weekly"), "OK")
+	require.Contains(t, h.send(address(0), "", "add: Team sync\ndate: 2030-11-18 09:00\nduration: 30m\nrepeat: weekly"), "OK")
 	task := h.taskByTitle("Team sync")
-	first := time.Date(2026, 11, 16, 9, 0, 0, 0, h.loc)
+	// Far in the future: skipping an occurrence in the past catches up to today.
+	first := time.Date(2030, 11, 18, 9, 0, 0, 0, h.loc)
 
 	reply := h.send(address(0), "", fmt.Sprintf("delete: %d", task.ID))
 	assert.Contains(t, reply, "repeats. Add \"scope: this\"")
@@ -224,7 +225,7 @@ func TestProcess_DeleteRepeating(t *testing.T) {
 
 func TestProcess_DoneAndDelete(t *testing.T) {
 	h := setupMail(t)
-	require.Contains(t, h.send(address(0), "", "add: Pay rent\ndate: 2026-12-01\nrepeat: monthly"), "OK")
+	require.Contains(t, h.send(address(0), "", "add: Pay rent\ndate: 2030-12-01\nrepeat: monthly"), "OK")
 	task := h.taskByTitle("Pay rent")
 
 	reply := h.send(address(0), "", fmt.Sprintf("done: %d", task.ID))
