@@ -155,6 +155,11 @@ data class ApiCalendarEvent(
 data class ApiCalendarEvents(
     @SerialName("calendar_name") val calendarName: String = "",
     val events: List<ApiCalendarEvent>? = null,
+    /** When the server downloaded the feed (missing from older servers). */
+    @SerialName("fetched_at") val fetchedAt: String = "",
+    /** The feed couldn't be refreshed; these events are the server's last good copy. */
+    val stale: Boolean = false,
+    @SerialName("stale_reason") val staleReason: String = "",
 )
 
 @Serializable
