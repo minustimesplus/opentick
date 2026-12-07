@@ -14,6 +14,10 @@ extension did, and sends them straight to your OpenTick server's `/api/v2`.
   get around them.
 - **Auto-save while browsing** (optional, off by default): opening the profile
   of an existing contact saves it, at most once a day per profile.
+- **Refresh from OpenTick**: once connected, OpenTick's People view can ask
+  the extension to read a profile: the refresh button on a contact, and
+  people added with only their LinkedIn URL. Each read opens LinkedIn in a
+  background tab, one at a time, and the page saves the result itself.
 - **Progress page**: running state, queue size, done today, next run, the
   sync outbox and a log with links to the contacts in OpenTick.
 

@@ -605,6 +605,91 @@ async function profileVisited(tabId, pageUrl) {
   chrome.tabs.sendMessage(tabId, { type: "toast", text: `Saved ${match.name} to OpenTick`, kind: "ok" }).catch(() => {});
 }
 
+/* ---------------- reads for the OpenTick page ---------------- */
+
+// bridge.js runs on the connected OpenTick server, so its People view can ask
+// for a profile ("Refresh from LinkedIn", adding someone by URL). The page
+// saves the result itself, with its own sign in.
+const BRIDGE_ID = "opentick-bridge";
+
+async function syncBridge() {
+  const s = await getSettings();
+  const pattern = C.originPattern(s.serverUrl);
+  const want = !!pattern && (await hasServerPermission(s));
+  let existing = [];
+  try {
+    existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BRIDGE_ID] });
+  } catch (_) {
+    /* none yet */
+  }
+  if (!want) {
+    if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [BRIDGE_ID] });
+    return;
+  }
+  const script = { id: BRIDGE_ID, matches: [pattern], js: ["bridge.js"], runAt: "document_start", persistAcrossSessions: true };
+  if (existing.length) await chrome.scripting.updateContentScripts([script]);
+  else await chrome.scripting.registerContentScripts([script]);
+  // Tabs already open on the server get it now instead of after a reload.
+  const tabs = await chrome.tabs.query({ url: pattern }).catch(() => []);
+  for (const tab of tabs) chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["bridge.js"] }).catch(() => {});
+}
+
+function fromServerPage(sender, settings) {
+  const n = C.normalizeServerUrl(settings.serverUrl);
+  try {
+    return !!(n && sender.tab && sender.url && new URL(sender.url).origin === new URL(n).origin);
+  } catch (_) {
+    return false;
+  }
+}
+
+// One read at a time, in a background tab that is closed afterwards.
+let bridgeChain = Promise.resolve();
+function bridgeRead(url) {
+  const p = bridgeChain.then(() => keepAlive(readForPage(url)));
+  bridgeChain = p.catch(() => {});
+  return p;
+}
+
+async function readForPage(url) {
+  const vanity = X.vanityFromUrl(url);
+  if (!vanity) return { ok: false, kind: "invalid_url", error: "Not a LinkedIn profile URL (linkedin.com/in/…)" };
+  const profileUrl = C.profileUrl(vanity);
+  let tab;
+  try {
+    tab = await chrome.tabs.create({ url: FEED, active: false });
+  } catch (_) {
+    const win = await chrome.windows.create({ url: FEED, focused: false, state: "minimized" });
+    tab = win.tabs[0];
+  }
+  try {
+    tab = await waitForTab(tab.id, 45 * 1000);
+    const blocked = X.blockReason(tab.url);
+    if (blocked) return { ok: false, kind: blocked, error: BLOCK_MESSAGES[blocked] };
+    const r = await readInTab(tab.id, vanity);
+    let body = null;
+    if (r.ok) {
+      body = C.profilePayload(profileUrl, r.data, { version: VERSION });
+    } else if (r.kind === "unreadable") {
+      const dom = await readDetailsPages(tab.id, vanity);
+      if (dom.blocked) return { ok: false, kind: dom.blocked, error: BLOCK_MESSAGES[dom.blocked] };
+      if (!(dom.experience || []).length && !(dom.education || []).length) return { ok: false, kind: "unreadable", error: r.error || "Nothing readable on the profile" };
+      body = C.domPayload(profileUrl, dom.experience, dom.education, { version: VERSION });
+      const name = C.nameFromTitle((await chrome.tabs.get(tab.id)).title);
+      if (name) body.profile = { full_name: name };
+    } else {
+      return { ok: false, kind: r.kind || "error", error: BLOCK_MESSAGES[r.kind] || r.error || "Couldn't read this profile." };
+    }
+    delete body.create;
+    await addLog({ name: C.profileName(body), url: profileUrl, result: "info", detail: "Read for OpenTick's People view", origin: "opentick" });
+    return { ok: true, body };
+  } catch (e) {
+    return { ok: false, kind: "error", error: e.message || String(e) };
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
 /* ---------------- auto-start ---------------- */
 
 async function scheduleAutostart() {
@@ -624,6 +709,7 @@ async function resume() {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
+  await syncBridge().catch(() => {});
   await scheduleAutostart();
   await resume();
   const s = await getSettings();
@@ -631,6 +717,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 chrome.runtime.onStartup.addListener(async () => {
+  await syncBridge().catch(() => {});
   await scheduleAutostart();
   await resume();
   const s = await getSettings();
@@ -736,9 +823,16 @@ async function handle(msg, sender) {
       }
     }
     case "settingsSaved":
+      await syncBridge().catch(() => {});
       await scheduleAutostart();
       await resume();
       return { ok: true };
+    case "bridgeRead": {
+      const s = await getSettings();
+      if (!fromServerPage(sender, s)) return { ok: false, kind: "extension", error: "Only the connected OpenTick server can ask for profiles." };
+      if (typeof msg.url !== "string") return { ok: false, kind: "invalid_url", error: "No profile URL" };
+      return bridgeRead(msg.url);
+    }
     case "whoami":
       return { tabId: sender.tab ? sender.tab.id : null };
     default:

@@ -24,9 +24,16 @@
     "artifactName": "opentick-${version}-${arch}.${ext}",
     "files": [
       "main.js",
+      "linkedin.js",
       "preload.js",
       "icon.png",
       "app/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../browser-extension/extract.js",
+        "to": "linkedin-extract.js"
+      }
     ],
     "linux": {
       "icon": "icon.png",

@@ -1,4 +1,5 @@
 import {ref} from 'vue'
+import type {LinkedinReadResult} from '@/lib/linkedin'
 
 export type DesktopUpdateCheck =
 	| {status: 'latest' | 'downloading' | 'ready', version: string}
@@ -39,6 +40,17 @@ interface DesktopBridge {
 	dragFocusMini?(phase: 'start' | 'move' | 'end'): void
 	/** Sets the mini window's opacity (0.1..1); Linux ignores it. Missing in older builds. */
 	setFocusMiniOpacity?(opacity: number): void
+	/**
+	 * Reads LinkedIn profiles with the app's own LinkedIn sign in
+	 * (web-desktop/linkedin.js). Missing in older builds.
+	 */
+	linkedin?: {
+		status(): Promise<{connected: boolean}>
+		/** Opens LinkedIn's sign in in a window; resolves when it is closed. */
+		connect(): Promise<{connected: boolean}>
+		disconnect(): Promise<{connected: boolean}>
+		read(url: string): Promise<LinkedinReadResult>
+	}
 	/**
 	 * Files for the offline copy of the account (src/api/offline), kept in the
 	 * app's user data folder. Missing in builds before offline mode.

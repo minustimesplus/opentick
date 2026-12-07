@@ -17,6 +17,8 @@ import type {
 import {useData} from '@/stores/data'
 import {indexContacts, type ContactSort} from '@/lib/people'
 import {toast} from '@/lib/toast'
+import {t} from '@/lib/i18n'
+import {readLinkedinProfile, type LinkedinReadResult} from '@/lib/linkedin'
 
 const MERGE = 'application/merge-patch+json'
 
@@ -34,6 +36,31 @@ function message(e: unknown): string {
 	return String((e as Error).message)
 }
 
+/** What POST /contacts/linkedin/profiles answers. */
+interface LinkedinSaveResult {
+	contact_id: number
+	created: boolean
+	experiences: number
+	educations: number
+	experiences_written: boolean
+	educations_written: boolean
+	photo_saved: boolean
+}
+
+/** Why a LinkedIn read failed, for a toast. */
+export function linkedinFailureMessage(r: Extract<LinkedinReadResult, {ok: false}>): string {
+	switch (r.kind) {
+		case 'no_reader': return t('linkedinNoReader')
+		case 'invalid_url': return t('linkedinInvalidUrl')
+		case 'logged_out': return t('linkedinLoggedOut')
+		case 'checkpoint': return t('linkedinCheckpoint')
+		case 'rate_limited': return t('linkedinRateLimited')
+		case 'not_found': return t('linkedinNotFound')
+		case 'unreadable': return t('linkedinUnreadable')
+		default: return t('linkedinFailed', {error: r.error || '?'})
+	}
+}
+
 export const usePeople = defineStore('people', () => {
 	const data = useData()
 	const contacts = ref<ContactListItem[]>([])
@@ -43,6 +70,10 @@ export const usePeople = defineStore('people', () => {
 	const loading = ref(false)
 	/** Bumped per contact when its photo changes, so cached images are refetched. */
 	const photoVersions = ref<Record<number, number>>({})
+	/** Bumped per contact when it changed behind an open detail pane (a LinkedIn refresh). */
+	const revisions = ref<Record<number, number>>({})
+	/** Contacts whose LinkedIn profile is being read. */
+	const linkedinBusy = ref<Set<number>>(new Set())
 
 	// What the People view showed, kept here so leaving for another view and
 	// coming back via the rail restores it.
@@ -270,6 +301,39 @@ export const usePeople = defineStore('people', () => {
 		return c
 	}
 
+	/**
+	 * Reads the contact's LinkedIn profile (desktop app or browser extension)
+	 * and merges it in, like the extension's saves: fields edited by hand stay.
+	 * Says what went wrong in a toast; returns whether it worked.
+	 */
+	async function refreshFromLinkedin(id: number, url: string, opts: {quiet?: boolean} = {}): Promise<boolean> {
+		if (linkedinBusy.value.has(id)) return false
+		linkedinBusy.value = new Set([...linkedinBusy.value, id])
+		try {
+			const r = await readLinkedinProfile(url)
+			if (!r.ok) {
+				toast(linkedinFailureMessage(r), undefined, 7000)
+				return false
+			}
+			const res = await api<LinkedinSaveResult>('POST', '/contacts/linkedin/profiles', {
+				body: {...r.body, linkedin_url: url, create: false},
+			})
+			const c = await api<Contact>('GET', `/contacts/${res.contact_id || id}`)
+			applyToRow(c)
+			if (res.photo_saved) photoVersions.value = {...photoVersions.value, [c.id]: (photoVersions.value[c.id] ?? 0) + 1}
+			revisions.value = {...revisions.value, [c.id]: (revisions.value[c.id] ?? 0) + 1}
+			if (!opts.quiet) toast(t('linkedinRefreshed', {name: c.name}))
+			return true
+		} catch (e) {
+			toast(message(e))
+			return false
+		} finally {
+			const next = new Set(linkedinBusy.value)
+			next.delete(id)
+			linkedinBusy.value = next
+		}
+	}
+
 	async function importLinkedinCsv(csv: string): Promise<ContactImportResult | null> {
 		try {
 			const res = await api<ContactImportResult>('POST', '/contacts/import/linkedin-csv', {body: {csv}})
@@ -288,6 +352,8 @@ export const usePeople = defineStore('people', () => {
 		loaded,
 		loading,
 		photoVersions,
+		revisions,
+		linkedinBusy,
 		query,
 		sort,
 		selected,
@@ -315,5 +381,6 @@ export const usePeople = defineStore('people', () => {
 		removeNote,
 		setPhoto,
 		importLinkedinCsv,
+		refreshFromLinkedin,
 	}
 })

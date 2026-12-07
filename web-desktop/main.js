@@ -12,6 +12,7 @@ const fs = require('fs')
 const http = require('http')
 const https = require('https')
 const path = require('path')
+const linkedin = require('./linkedin')
 
 const APP_DIR = path.join(__dirname, 'app')
 // Fixed so the page origin (and with it localStorage) stays stable between launches.
@@ -541,6 +542,9 @@ ipcMain.handle('auth:browser-sign-in', async () => {
 })
 
 ipcMain.on('auth:cancel-browser-sign-in', cancelBrowserSignIn)
+
+// LinkedIn profiles for the People view (linkedin.js).
+linkedin.register(ipcMain, () => mainWindow)
 
 ipcMain.handle('offline:read', (_event, name) => readOffline(name))
 ipcMain.handle('offline:write', (_event, name, text) => writeOffline(name, text))

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpenTick – LinkedIn enrichment",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Fills your OpenTick contacts' work history and education from LinkedIn, using your own logged-in session.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms", "scripting"],

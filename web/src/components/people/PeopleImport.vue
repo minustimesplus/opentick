@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import {onMounted, ref} from 'vue'
-import {Copy, KeyRound, Upload} from 'lucide-vue-next'
+import {Copy, KeyRound, LogIn, LogOut, Upload} from 'lucide-vue-next'
 import {usePeople} from '@/stores/people'
 import {api} from '@/api/client'
 import type {ApiPermissions, ApiToken} from '@/api/types'
 import {addDays} from '@/lib/dates'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
+import {desktop} from '@/lib/desktop'
+import {
+	connectDesktop,
+	desktopConnected,
+	detectExtension,
+	disconnectDesktop,
+	extensionVersion,
+	refreshDesktopStatus,
+} from '@/lib/linkedin'
 
 const people = usePeople()
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -25,7 +34,27 @@ const creatingToken = ref(false)
 /** Cleartext of the token just created; the API never returns it again. */
 const extensionToken = ref('')
 
+const inDesktop = !!desktop?.linkedin
+const connecting = ref(false)
+
+async function connectLinkedin() {
+	if (connecting.value) return
+	connecting.value = true
+	try {
+		if (await connectDesktop()) toast(t('linkedinConnected'))
+	} finally {
+		connecting.value = false
+	}
+}
+
+async function disconnectLinkedin() {
+	await disconnectDesktop()
+	toast(t('linkedinDisconnected'))
+}
+
 onMounted(async () => {
+	if (inDesktop) refreshDesktopStatus()
+	else detectExtension()
 	// The desktop app runs on a local origin; the server knows its public address.
 	try {
 		const info = await api<{frontend_url?: string}>('GET', '/info', {auth: false})
@@ -73,6 +102,30 @@ async function copy(value: string) {
 
 <template>
 	<div class="import">
+		<section class="card">
+			<h2>{{ t('linkedinReadingTitle') }}</h2>
+			<p>{{ t('linkedinReadingHint') }}</p>
+			<template v-if="inDesktop">
+				<p class="status">
+					<span class="dot" :class="{on: desktopConnected}" />
+					{{ desktopConnected ? t('linkedinDesktopConnected') : t('linkedinDesktopNotConnected') }}
+				</p>
+				<div class="row">
+					<button v-if="desktopConnected" class="btn" @click="disconnectLinkedin">
+						<LogOut :size="15" /> {{ t('linkedinDisconnect') }}
+					</button>
+					<button v-else class="btn primary" :aria-disabled="connecting" @click="connectLinkedin">
+						<LogIn :size="15" /> {{ t('linkedinConnect') }}
+					</button>
+				</div>
+				<p class="note">{{ t('linkedinDesktopNote') }}</p>
+			</template>
+			<p v-else class="status">
+				<span class="dot" :class="{on: extensionVersion}" />
+				{{ extensionVersion ? t('linkedinExtensionFound', {version: extensionVersion}) : t('linkedinExtensionMissing') }}
+			</p>
+		</section>
+
 		<section class="card">
 			<h2>{{ t('importLinkedinCsv') }}</h2>
 			<p>{{ t('importLinkedinCsvHint') }}</p>
@@ -126,6 +179,24 @@ async function copy(value: string) {
 </template>
 
 <style scoped>
+.status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--text-3);
+	flex: none;
+}
+
+.dot.on {
+	background: var(--accent);
+}
+
 .import {
 	display: flex;
 	flex-direction: column;
