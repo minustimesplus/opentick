@@ -7,6 +7,7 @@
 
 const {app, BrowserWindow, ipcMain, shell, Menu, screen, session} = require('electron')
 const {autoUpdater} = require('electron-updater')
+const {spawn} = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
 const http = require('http')
@@ -509,6 +510,11 @@ function setupUpdater() {
 	autoUpdater.on('update-downloaded', info => {
 		downloadedVersion = info.version
 		mainWindow?.webContents.send('update:ready', info.version)
+		// Restarted by installUpdate() only to get out of no_new_privs: go on with the install.
+		if (installOnDownload) {
+			installOnDownload = false
+			installUpdate()
+		}
 	})
 	autoUpdater.on('error', err => {
 		console.warn('Update check failed:', err.message)
@@ -517,6 +523,72 @@ function setupUpdater() {
 	const check = () => autoUpdater.checkForUpdates().catch(() => {})
 	check()
 	setInterval(check, UPDATE_CHECK_INTERVAL)
+}
+
+// A .deb installs through the setuid pkexec, which the kernel refuses to
+// elevate once a process has no_new_privs set. Electron's app.relaunch() hands
+// that flag to the new instance (and it is inherited by everything it starts),
+// so after one update the next one failed silently until the app was quit and
+// started again from the launcher. Instead, the new instance is started by the
+// systemd user manager, outside this process tree, once this process is gone.
+const INSTALL_UPDATE_ARG = '--install-update'
+let installOnDownload = process.argv.includes(INSTALL_UPDATE_ARG)
+// Session variables the user manager may not have.
+const RELAUNCH_ENV = [
+	'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR',
+	'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_DESKTOP', 'DESKTOP_SESSION',
+	'LANG', 'LANGUAGE', 'LC_ALL', 'PATH', 'GH_TOKEN',
+]
+
+function hasNoNewPrivs() {
+	try {
+		return /^NoNewPrivs:\s*1$/m.test(fs.readFileSync('/proc/self/status', 'utf8'))
+	} catch {
+		return false
+	}
+}
+
+function findSystemdRun() {
+	for (const dir of (process.env.PATH || '/usr/bin:/bin').split(path.delimiter)) {
+		const file = path.join(dir, 'systemd-run')
+		if (path.isAbsolute(dir) && fs.existsSync(file)) return file
+	}
+	return null
+}
+
+// Starts the app again once this process has exited, so the single-instance
+// lock is free by then.
+function relaunchOutsideProcessTree(systemdRun, args = []) {
+	const waitThenRun = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; exec "$0" "$@"`
+	const env = RELAUNCH_ENV.filter(name => process.env[name]).map(name => `--setenv=${name}`)
+	spawn(
+		systemdRun,
+		['--user', '--quiet', '--collect', ...env, '--', '/bin/sh', '-c', waitThenRun, process.execPath, ...args],
+		{detached: true, stdio: 'ignore'},
+	).unref()
+}
+
+function installUpdate() {
+	if (!downloadedVersion) return
+	const systemdRun = process.platform === 'linux' && !process.env.APPIMAGE ? findSystemdRun() : null
+	if (!systemdRun) {
+		// isSilent=false, isForceRunAfter=true: restart into the new version.
+		autoUpdater.quitAndInstall(false, true)
+		return
+	}
+	if (hasNoNewPrivs()) {
+		// pkexec cannot work from this process: restart cleanly and install from there.
+		if (process.argv.includes(INSTALL_UPDATE_ARG)) return
+		relaunchOutsideProcessTree(systemdRun, [INSTALL_UPDATE_ARG])
+		app.quit()
+		return
+	}
+	// The relaunch is ours (above), not electron-updater's app.relaunch().
+	autoUpdater.autoRunAppAfterInstall = false
+	autoUpdater.quitAndInstall(false, false)
+	// Still set means the install went through and the app is about to quit;
+	// a cancelled password prompt resets it.
+	if (autoUpdater.quitAndInstallCalled) relaunchOutsideProcessTree(systemdRun)
 }
 
 // ─── IPC ─────────────────────────────────────────────────────────────
@@ -627,11 +699,7 @@ ipcMain.handle('update:check', async () => {
 	}
 })
 
-ipcMain.handle('update:install', () => {
-	if (!downloadedVersion) return
-	// isSilent=false, isForceRunAfter=true: restart into the new version.
-	autoUpdater.quitAndInstall(false, true)
-})
+ipcMain.handle('update:install', () => installUpdate())
 
 // ─── Lifecycle ───────────────────────────────────────────────────────
 app.whenReady().then(async () => {
