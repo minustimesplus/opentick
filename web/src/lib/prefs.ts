@@ -35,6 +35,8 @@ export interface Prefs {
 	altCalendar: AltCalendar
 	showWeekNumbers: boolean
 	defaultListId: number | null
+	/** List for tasks created in the calendar view. null picks a list named "Calendar" if there is one, else defaultListId. */
+	calendarDefaultListId: number | null
 	calendarMode: CalendarMode
 	calendarHidden: number[]
 	/** Subscribed calendars hidden from the calendar view. */
@@ -145,6 +147,7 @@ const defaults: Prefs = {
 	altCalendar: 'none',
 	showWeekNumbers: false,
 	defaultListId: null,
+	calendarDefaultListId: null,
 	// Seven columns are too narrow to read on a phone.
 	calendarMode: isMobile.value ? 'day' : 'week',
 	calendarHidden: [],

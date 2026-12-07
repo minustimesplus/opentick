@@ -12,7 +12,6 @@ import {parseQuickAdd} from '@/lib/parse'
 import {getSchedule, scheduleLabel, schedulePatch} from '@/lib/dates'
 import {PRIORITY_COLORS, splitEmoji, type Level} from '@/lib/tasks'
 import {t} from '@/lib/i18n'
-import {prefs} from '@/lib/prefs'
 
 /**
  * TickTick-style "new task" card: date and priority on top, title and
@@ -31,7 +30,7 @@ const data = useData()
 const title = ref('')
 const description = ref('')
 const priority = ref<Level>(props.priority)
-const projectId = ref(props.projectId || prefs.defaultListId || data.inboxId)
+const projectId = ref(props.projectId || data.defaultListId)
 const datePatch = ref<TaskPatch | null>(null)
 const pop = ref<'date' | 'prio' | 'list' | null>(null)
 const dateEl = ref<HTMLElement | null>(null)

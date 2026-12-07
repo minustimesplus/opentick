@@ -24,7 +24,6 @@ const state = reactive({
 	reminderAllDay: 'none',
 	priority: 'medium',
 	tag: 'none',
-	list: 0,
 	addTo: 'top',
 	overdue: 'top',
 	miniCalendar: false,
@@ -55,6 +54,20 @@ const lists = computed(() => [
 	{value: 0, label: t('inbox')},
 	...data.realProjects.map(p => ({value: p.id, label: p.title})),
 ])
+const calendarLists = computed(() => [
+	{value: 0, label: t('calendarDefaultListAuto')},
+	...lists.value,
+])
+
+// 0 in the selects stands for "no list picked" (null in prefs); a list that was since archived or deleted shows as unset.
+const defaultList = computed({
+	get: () => data.realProjects.some(p => p.id === prefs.defaultListId) ? prefs.defaultListId! : 0,
+	set: (id: number) => { prefs.defaultListId = id || null },
+})
+const calendarList = computed({
+	get: () => data.realProjects.some(p => p.id === prefs.calendarDefaultListId) ? prefs.calendarDefaultListId! : 0,
+	set: (id: number) => { prefs.calendarDefaultListId = id || null },
+})
 const positions = computed(() => opts([['top', 'topOfList'], ['bottom', 'bottomOfList']]))
 
 function durationLabel(min: number) {
@@ -102,6 +115,19 @@ function durationLabel(min: number) {
 		<div class="s-desc">{{ t('urlParsingDesc') }}</div>
 	</div>
 
+	<h2 class="s-title">{{ t('newTasks') }}</h2>
+	<div class="s-card">
+		<div class="s-row">
+			<span>{{ t('defaultListSetting') }}</span>
+			<SettingSelect v-model="defaultList" :options="lists" />
+		</div>
+		<div class="s-row">
+			<span>{{ t('calendarDefaultList') }}</span>
+			<SettingSelect v-model="calendarList" :options="calendarLists" />
+		</div>
+		<div class="s-desc">{{ t('calendarDefaultListDesc') }}</div>
+	</div>
+
 	<h2 class="s-title">{{ t('taskDefault') }} <CircleQuestionMark :size="13" /> <span class="s-soon">{{ t('comingSoon') }}</span></h2>
 	<div class="s-card soon">
 		<div class="s-row">
@@ -133,10 +159,6 @@ function durationLabel(min: number) {
 		<div class="s-row">
 			<span>{{ t('defaultTag') }}</span>
 			<SettingSelect v-model="state.tag" :options="tags" disabled />
-		</div>
-		<div class="s-row">
-			<span>{{ t('defaultListSetting') }}</span>
-			<SettingSelect v-model="state.list" :options="lists" disabled />
 		</div>
 	</div>
 	<div class="s-card soon">

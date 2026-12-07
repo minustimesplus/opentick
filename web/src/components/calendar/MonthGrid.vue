@@ -335,7 +335,7 @@ async function submit() {
 	const c = creating.value
 	closeCreate()
 	if (!c || !title.value.trim()) return
-	await data.createTask({title: title.value.trim(), ...schedulePatch(c.from, true, c.to), project_id: prefs.defaultListId || data.inboxId})
+	await data.createTask({title: title.value.trim(), ...schedulePatch(c.from, true, c.to), project_id: data.calendarListId})
 }
 
 const creatingLabel = computed(() => {
