@@ -9,7 +9,6 @@ import {addDays, fmtWeekdayLong, parseDate, schedulePatch, scheduleLabel, startO
 import {displayName, labelColor, PRIORITY_COLORS, priorityName, splitEmoji, type Level} from '@/lib/tasks'
 import {t} from '@/lib/i18n'
 import {ui} from '@/lib/ui'
-import {prefs} from '@/lib/prefs'
 
 const props = defineProps<{
 	placeholder?: string
@@ -186,7 +185,7 @@ const suggestions = computed<Suggestion[]>(() => {
 })
 
 /** The list the task goes to, whose members it can be assigned to. */
-const targetProject = computed(() => parsedList.value?.id ?? props.defaults?.project_id ?? (prefs.defaultListId || data.inboxId))
+const targetProject = computed(() => parsedList.value?.id ?? props.defaults?.project_id ?? data.defaultListId)
 
 watch(() => token.value?.trigger === '@' && targetProject.value, id => {
 	if (id) data.loadMembers(id)

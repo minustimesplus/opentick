@@ -5,6 +5,7 @@ import {checkConnection, clearOfflineData, onReconnect, remapIds} from '@/api/of
 import type {AppNotification, Attachment, CurrentUser, Label, Project, ProjectInvitation, RelationKind, Task, User, UserSettings} from '@/api/types'
 import {addDays, dayDiff, getSchedule, isOverdue, startOfDay} from '@/lib/dates'
 import {prefs} from '@/lib/prefs'
+import {splitEmoji} from '@/lib/tasks'
 import {toast} from '@/lib/toast'
 import {clearHistory, record} from '@/lib/history'
 import {signOutOfClerk} from '@/lib/clerk'
@@ -426,6 +427,22 @@ export const useData = defineStore('data', () => {
 		return projectMap.value.get(id) ?? archivedProjects.value.find(p => p.id === id)
 	}
 
+	/** An open (not archived or deleted) list's id, or null. */
+	function openListId(id: number | null | undefined): number | null {
+		return id && realProjects.value.some(p => p.id === id) ? id : null
+	}
+
+	/** Where new tasks go when nothing else picks a list: Settings > Default List, else the inbox. */
+	const defaultListId = computed(() => openListId(prefs.defaultListId) ?? inboxId.value)
+
+	/**
+	 * Where tasks created in the calendar view go: the calendar's own default
+	 * list, else a list named "Calendar", else the general default list.
+	 */
+	const calendarListId = computed(() => openListId(prefs.calendarDefaultListId)
+		?? realProjects.value.find(p => splitEmoji(p.title).name.trim().toLowerCase() === 'calendar')?.id
+		?? defaultListId.value)
+
 	/** Loaded tasks by their parent task's id. */
 	const childIndex = computed(() => {
 		const out = new Map<number, Task[]>()
@@ -457,7 +474,7 @@ export const useData = defineStore('data', () => {
 	// ---------- task mutations ----------
 
 	async function createTask(input: TaskPatch & {title: string, project_id?: number}, labelTitles: string[] = []): Promise<Task | null> {
-		const projectId = input.project_id || prefs.defaultListId || inboxId.value
+		const projectId = input.project_id || defaultListId.value
 		try {
 			const created = await api<Task>('POST', `/projects/${projectId}/tasks`, {body: {...input, project_id: projectId}, query: {format: 'markdown'}})
 			tasks.set(created.id, created)
@@ -1012,7 +1029,7 @@ export const useData = defineStore('data', () => {
 		authed, user, projects, labels, tasks, loading, loaded, notifications, avatarUrl,
 		login, loginWithClerk, loginWithToken, register, logout, enterLocal, local, loadAll, loadDone, loadClosed, loadClosedBetween, loadDoneForProject, loadDoneInRange,
 		closedNonEmpty, probeNonEmpty, isTomorrow, isAssignedToMe, loadSavedFilterTasks, searchRemote,
-		inboxId, realProjects, listProjects, savedFilters, projectMap, allTasks, openTasks, counts, project, isToday, inNext7,
+		inboxId, defaultListId, calendarListId, realProjects, listProjects, savedFilters, projectMap, allTasks, openTasks, counts, project, isToday, inNext7,
 		members, loadMembers, isShared, assign, unassign,
 		positions, loadPositions, setPosition, patchLocal, uploadAttachments, deleteAttachment,
 		childIndex, subtasksOf, adoptTasks, createSubtask, setParent,

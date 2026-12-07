@@ -549,7 +549,7 @@ async function submitCreate() {
 	preview.value = null
 	if (!c || !title) return
 	const patch = c.allDay ? schedulePatch(c.day, true, c.endDay) : schedulePatch(c.start, false, c.end)
-	await data.createTask({title, ...patch, project_id: prefs.defaultListId || data.inboxId})
+	await data.createTask({title, ...patch, project_id: data.calendarListId})
 }
 
 function closeCreate() {

@@ -345,7 +345,7 @@ function goToDate(d: Date) {
 const addDefaults = computed(() => {
 	const now = new Date()
 	const day = now >= range.value.start && now < range.value.end ? now : range.value.start
-	return {...schedulePatch(startOfDay(day), true), project_id: prefs.defaultListId || data.inboxId}
+	return {...schedulePatch(startOfDay(day), true), project_id: data.calendarListId}
 })
 </script>
 
