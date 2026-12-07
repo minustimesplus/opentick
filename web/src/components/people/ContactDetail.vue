@@ -8,6 +8,7 @@ import {
 	PanelRightClose,
 	PanelRightOpen,
 	Plus,
+	RefreshCw,
 	StickyNote,
 	Trash2,
 	X,
@@ -167,6 +168,21 @@ const contactGroups = computed(() => people.groups.filter(g => contact.value?.gr
 async function reload() {
 	show(await people.read(props.contactId))
 }
+
+// ---------- LinkedIn ----------
+
+const refreshing = computed(() => people.linkedinBusy.has(props.contactId))
+
+function refreshFromLinkedin() {
+	const c = contact.value
+	if (!c?.linkedin_url || refreshing.value) return
+	people.refreshFromLinkedin(c.id, c.linkedin_url)
+}
+
+// A refresh (from here or from the new-contact dialog) changed the contact.
+watch(() => people.revisions[props.contactId], (rev, old) => {
+	if (rev && rev !== old) reload()
+})
 
 async function toggleGroup(groupId: number) {
 	const c = contact.value
@@ -362,6 +378,17 @@ function onScroll() {
 			<header v-show="!collapsed" class="top">
 				<button class="icon-btn" :title="t('close')" @click="emit('close')"><X :size="18" /></button>
 				<div class="spacer" />
+				<button
+					v-if="contact.linkedin_url"
+					class="icon-btn"
+					:class="{spinning: refreshing}"
+					:title="t(refreshing ? 'linkedinRefreshing' : 'linkedinRefresh')"
+					:aria-label="t('linkedinRefresh')"
+					:aria-disabled="refreshing"
+					@click="refreshFromLinkedin"
+				>
+					<RefreshCw :size="16" />
+				</button>
 				<button class="icon-btn danger" :title="t('delete')" @click="remove"><Trash2 :size="17" /></button>
 				<button class="icon-btn collapse-btn" :title="t('peopleCollapseContact')" @click="emit('collapse')">
 					<PanelRightClose :size="18" />
@@ -637,6 +664,16 @@ function onScroll() {
 </template>
 
 <style scoped>
+.icon-btn.spinning svg {
+	animation: linkedin-spin 0.9s linear infinite;
+}
+
+@keyframes linkedin-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
 .detail {
 	display: flex;
 	flex-direction: column;

@@ -25,6 +25,13 @@ contextBridge.exposeInMainWorld('ttDesktop', {
 	// The focus timer's mini window (web/src/lib/focusPopout.ts).
 	dragFocusMini: phase => ipcRenderer.send('focus-mini:drag', phase),
 	setFocusMiniOpacity: opacity => ipcRenderer.send('focus-mini:opacity', opacity),
+	// Reads LinkedIn profiles with the app's own LinkedIn sign in (linkedin.js).
+	linkedin: {
+		status: () => ipcRenderer.invoke('linkedin:status'),
+		connect: () => ipcRenderer.invoke('linkedin:connect'),
+		disconnect: () => ipcRenderer.invoke('linkedin:disconnect'),
+		read: url => ipcRenderer.invoke('linkedin:read', url),
+	},
 	// Files for the offline copy of the account (web/src/api/offline).
 	offlineStore: {
 		read: name => ipcRenderer.invoke('offline:read', name),
