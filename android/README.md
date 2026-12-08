@@ -6,7 +6,7 @@ A native Android app (Kotlin, Jetpack Compose) that looks and works like TickTic
 - **Drawer**: Today, Inbox, Tags, folders and lists with counts, Completed, Won't Do and Trash. Smart lists are set to Show, Hide or Show if not empty in Settings → General, shared with the web and desktop apps.
 - **Per list** (shared with the web and desktop apps): sort by date, priority, title, created time or the web's custom order; show or hide completed tasks; and for lists, a **List**, **Kanban** or **Timeline** layout. Kanban sections live on the server, so the board needs a connection. On the timeline, long press a bar and drag to move it, or drag its ends to change its dates.
 - **Quick add** with smart recognition: `Call mom tomorrow 5pm #family !high ~Personal`.
-- **Calendar** with TickTick's six views: List, Year, Month, Week (default), 3 Day and Day. Tasks with a start and end show as blocks; tap an empty slot to add a task there. The night hours (0–6 and 21–24) fold into a band each, like on the web; tap a band to show all hours and ⌃ at the top to fold them again. The phone remembers this on its own, separate from the web and desktop apps. Events of calendars you subscribed to on the web (ICS feeds) show alongside your tasks, read-only and online only; tap one for its details, and show or hide each calendar from the ⋮ menu → Subscribed Calendars.
+- **Calendar** with TickTick's six views: List, Year, Month, Week (default), 3 Day and Day. Tasks with a start and end show as blocks; tap an empty slot to add a task there. The night hours (0–6 and 21–24) fold into a band each, like on the web; tap a band to show all hours and ⌃ at the top to fold them again. The phone remembers this on its own, separate from the web and desktop apps. Events of calendars you subscribed to on the web (ICS feeds) show alongside your tasks, read-only; the phone keeps the months it loaded (at least this month and the next), so your timetable still shows offline. Tap one for its details, and show or hide each calendar from the ⋮ menu → Subscribed Calendars.
 - **Eisenhower Matrix**, **Pomodoro**, **Search**.
 - **Habits**, like on the web: each habit with its last 7 days, streak and a check button (a ring that fills for counters such as 8 glasses of water). Tap a day dot to check it in, tap a habit for its streaks, completion rate and month calendar, long press to reorder, edit, archive or delete. Weigh-in habits ask for your weight; the ⚖ button shows the weight log with its 30 day chart and 7/30 day change.
 - **People**: your contacts, searchable by name, company, school, tags or notes, sorted by name, company, location or recently updated, filtered by group or tag. A contact's page has Call, Message, Email and LinkedIn buttons, its groups and tags, editable fields (edited fields are locked against imports; tap the lock to unlock), experience, education, notes and photo. LinkedIn imports and the stats globe stay on the web. **Numbers from phone contacts** (the contact card icon at the top) compares the phone's contacts with People by email and name and suggests numbers to add; nothing is saved until you tap Add or Replace, Ignore hides a suggestion until that contact gets a new number, and the phone's contacts are never uploaded.
@@ -25,8 +25,9 @@ task changed on both sides, the phone's edit wins for the fields the app edits
 "Use without an account" keeps tasks on the device only. Signing in later uploads them.
 
 Habits, the weight log and People live on the server only: they need a
-connection and a server account, like the kanban board and subscribed
-calendars. Changes save right away; a check-in shows at once and rolls back
+connection and a server account, like the kanban board. Subscribed calendars
+are read-only, but the phone keeps the last copy it loaded (this month and the
+next are loaded on launch), marked as offline until it can refresh them. Changes save right away; a check-in shows at once and rolls back
 if the server refuses it.
 
 ## Servers

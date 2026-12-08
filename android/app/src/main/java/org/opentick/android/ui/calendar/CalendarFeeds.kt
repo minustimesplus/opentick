@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.opentick.android.data.AccountMode
 import org.opentick.android.data.Api
 import org.opentick.android.data.ApiCalendarEvent
@@ -18,6 +20,7 @@ import org.opentick.android.data.ApiCalendarSubscription
 import org.opentick.android.data.ApiException
 import org.opentick.android.data.Prefs
 import org.opentick.android.ui.theme.parseHex
+import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -71,6 +74,63 @@ fun Api.asFeedSource() = object : FeedSource {
     override fun events(id: Long, from: Instant, to: Instant, timezone: String) = calendarEvents(id, from, to, timezone)
 }
 
+/**
+ * Where [CalendarFeeds] keeps what it loaded, so subscribed calendars still
+ * show after the app restarts without a connection. [write] null forgets it.
+ */
+interface FeedStore {
+    fun read(): String?
+    fun write(text: String?)
+
+    companion object {
+        /** Keeps nothing (tests). */
+        val NONE = object : FeedStore {
+            override fun read(): String? = null
+            override fun write(text: String?) {}
+        }
+
+        fun file(dir: File): FeedStore = FileFeedStore(File(dir, "calendar_feeds.json"))
+    }
+}
+
+private class FileFeedStore(private val file: File) : FeedStore {
+    override fun read(): String? = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
+
+    override fun write(text: String?) {
+        if (text == null) {
+            file.delete()
+            return
+        }
+        // Write a copy and swap it in, so a crash midway never leaves half a file.
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        runCatching {
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
+}
+
+/** What [FeedStore] keeps: the subscriptions and the months of events last loaded from [server]. */
+@Serializable
+internal data class FeedSnapshot(
+    val server: String = "",
+    val subscriptions: List<ApiCalendarSubscription> = emptyList(),
+    val months: List<FeedMonth> = emptyList(),
+)
+
+@Serializable
+internal data class FeedMonth(
+    val subscriptionId: Long = 0,
+    val url: String = "",
+    /** The month, as `2026-12`. */
+    val month: String = "",
+    val loadedAt: Long = 0,
+    val response: ApiCalendarEvents = ApiCalendarEvents(),
+)
+
 /** Why a subscription's events on screen are not current. */
 sealed interface FeedProblem {
     /** No connection; [cached] when older events are still shown. */
@@ -107,8 +167,10 @@ fun problemOf(e: Exception, cached: Boolean): FeedProblem = when (e) {
 
 /**
  * Loads the events of the user's subscribed calendars (web: Calendar → Subscribe)
- * for the months the calendar tab shows. Feeds are read-only and online only:
- * events are kept in memory for a few minutes, the server caches feeds too.
+ * for the months the calendar tab shows. Feeds are read-only. Events are asked
+ * for again after a few minutes (the server caches feeds too), and what loaded
+ * is kept on the phone ([FeedStore]), so the calendars still show offline,
+ * also after the app restarted; they are marked as the copy from last time.
  * What failed is retried on its own, waiting longer each time, and right away
  * via [retryNow] (app back in front, connection back). An old copy is checked
  * once a minute, as the server keeps refreshing it in the background.
@@ -118,11 +180,21 @@ class CalendarFeeds(
     private val prefs: Prefs,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val store: FeedStore = FeedStore.NONE,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    constructor(api: Api, prefs: Prefs, scope: CoroutineScope) : this(api.asFeedSource(), prefs, scope)
+    constructor(api: Api, prefs: Prefs, scope: CoroutineScope, store: FeedStore) : this(api.asFeedSource(), prefs, scope, store = store)
 
-    private class Cached(val at: Long, val ttl: Long, val events: List<ExtEvent>, val problem: FeedProblem?)
+    /** [raw] is what the server sent, kept on the phone by [save]. */
+    private class Cached(
+        val sub: ApiCalendarSubscription,
+        val month: YearMonth,
+        val at: Long,
+        val ttl: Long,
+        val events: List<ExtEvent>,
+        val problem: FeedProblem?,
+        val raw: ApiCalendarEvents,
+    )
 
     private val _subscriptions = MutableStateFlow<List<ApiCalendarSubscription>>(emptyList())
     val subscriptions: StateFlow<List<ApiCalendarSubscription>> = _subscriptions
@@ -146,6 +218,10 @@ class CalendarFeeds(
     @Volatile private var subsAt = NEVER
     @Volatile private var server = ""
     @Volatile private var shown = false
+    /** Whether what [store] kept for [server] was read (or there was nothing to read). */
+    @Volatile private var restored = false
+    /** Something loaded since [store] was last written. */
+    @Volatile private var dirty = false
     private var retryJob: Job? = null
     @Volatile private var retryStep = 0
 
@@ -153,25 +229,58 @@ class CalendarFeeds(
     fun show(want: Set<YearMonth>) {
         months = want
         shown = true
-        if (prefs.mode.value != AccountMode.SERVER) {
-            clear()
-            return
-        }
-        if (server != prefs.serverUrl) {
-            clear()
-            server = prefs.serverUrl
-        }
+        if (!signedIn()) return
         retryStep = 0
         publish()
         launchLoad(force = false)
     }
 
-    /** Drops the subscription list and cached events, e.g. to pick up a new subscription. */
+    /**
+     * Loads this month and the next in the background (app start), so the
+     * calendar has them, also offline later, without being opened first.
+     * Does nothing once the calendar tab asked for its own months.
+     */
+    fun preload(today: java.time.LocalDate = java.time.LocalDate.now()) {
+        if (shown || !signedIn()) return
+        val m = YearMonth.from(today)
+        months = setOf(m, m.plusMonths(1))
+        launchLoad(force = false)
+    }
+
+    /** Whether there is a server account; forgets another account's calendars. */
+    private fun signedIn(): Boolean {
+        if (prefs.mode.value != AccountMode.SERVER) {
+            if (server.isNotEmpty() || _subscriptions.value.isNotEmpty()) forget()
+            return false
+        }
+        if (server != prefs.serverUrl) {
+            clear()
+            server = prefs.serverUrl
+            restored = false
+        }
+        return true
+    }
+
+    /** Signed out: drops the calendars, also those kept on the phone. */
+    fun forget() {
+        clear()
+        server = ""
+        restored = false
+        scope.launch(io) { lock.withLock { store.write(null) } }
+    }
+
+    /**
+     * Asks again for the subscription list and every month's events, e.g. to pick
+     * up a new subscription. What was loaded stays on screen until the new copy
+     * arrives, so offline nothing disappears.
+     */
     fun refresh() {
         subsAt = NEVER
-        cache.clear()
+        for ((key, hit) in cache) cache[key] = hit.expired()
         show(months)
     }
+
+    private fun Cached.expired() = Cached(sub, month, at, 0, events, problem, raw)
 
     /**
      * Loads again right away what failed or is only an old copy, and the list of
@@ -187,7 +296,7 @@ class CalendarFeeds(
     private fun launchLoad(force: Boolean) {
         scope.launch(io) {
             lock.withLock { load(force) }
-            scheduleRetry()
+            if (shown) scheduleRetry()
         }
     }
 
@@ -212,9 +321,44 @@ class CalendarFeeds(
         }
     }
 
+    /** Puts back what [store] kept for this server, as old copies to be asked for again. */
+    private fun restore() {
+        restored = true
+        val snap = runCatching { store.read()?.let { json.decodeFromString<FeedSnapshot>(it) } }.getOrNull() ?: return
+        if (snap.server != server || server.isEmpty()) return
+        if (_subscriptions.value.isEmpty()) _subscriptions.value = snap.subscriptions
+        val zone = ZoneId.systemDefault()
+        for (m in snap.months) {
+            val sub = snap.subscriptions.find { it.id == m.subscriptionId && it.url == m.url } ?: continue
+            val month = runCatching { YearMonth.parse(m.month) }.getOrNull() ?: continue
+            val key = cacheKey(sub, month)
+            if (cache.containsKey(key)) continue
+            // ttl 0: shown right away, but loaded again as soon as possible.
+            cache[key] = Cached(sub, month, m.loadedAt, 0, m.response.events.orEmpty().mapNotNull { it.toExtEvent(sub, zone) }, m.response.problem(), m.response)
+        }
+    }
+
+    /**
+     * Writes what is loaded to [store]: the months around today and those on
+     * screen, of the current subscriptions, so the file doesn't keep growing.
+     */
+    private fun save() {
+        if (!dirty || server.isEmpty() || server != prefs.serverUrl || prefs.mode.value != AccountMode.SERVER) return
+        dirty = false
+        val subs = _subscriptions.value
+        val now = YearMonth.from(Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()))
+        val keep = { m: YearMonth -> m in months || (m >= now.minusMonths(KEEP_MONTHS_BEFORE) && m <= now.plusMonths(KEEP_MONTHS_AFTER)) }
+        val kept = cache.values
+            .filter { hit -> keep(hit.month) && subs.any { it.id == hit.sub.id && it.url == hit.sub.url } }
+            .sortedWith(compareBy({ it.sub.id }, { it.month }))
+            .map { FeedMonth(it.sub.id, it.sub.url, it.month.toString(), it.at, it.raw) }
+        store.write(json.encodeToString(FeedSnapshot.serializer(), FeedSnapshot(server, subs, kept)))
+    }
+
     private fun clear() {
         cache.clear()
         subsAt = NEVER
+        dirty = false
         _subscriptions.value = emptyList()
         _problems.value = emptyMap()
         _listProblem.value = null
@@ -225,10 +369,24 @@ class CalendarFeeds(
 
     /** [force] asks again for what has a problem, even if it was cached a moment ago. */
     private fun load(force: Boolean) {
+        if (!restored) {
+            restore()
+            publish()
+        }
+        try {
+            loadFromServer(force)
+        } finally {
+            save()
+        }
+    }
+
+    private fun loadFromServer(force: Boolean) {
         val now = clock()
         if (subsAt == NEVER || now - subsAt > TTL_MS) {
             try {
-                _subscriptions.value = source.subscriptions()
+                val subs = source.subscriptions()
+                if (subs != _subscriptions.value) dirty = true
+                _subscriptions.value = subs
                 subsAt = now
                 _listProblem.value = null
             } catch (e: Exception) {
@@ -258,7 +416,8 @@ class CalendarFeeds(
                     val to = m.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant()
                     val res = source.events(sub.id, from, to, zone.id)
                     val problem = res.problem()
-                    cache[key] = Cached(clock(), if (problem == null) TTL_MS else STALE_TTL_MS, res.events.orEmpty().mapNotNull { it.toExtEvent(sub, zone) }, problem)
+                    cache[key] = Cached(sub, m, clock(), if (problem == null) TTL_MS else STALE_TTL_MS, res.events.orEmpty().mapNotNull { it.toExtEvent(sub, zone) }, problem, res)
+                    dirty = true
                     problem?.let { problems.putIfAbsent(sub.id, it) }
                 } catch (e: Exception) {
                     problems[sub.id] = problemOf(e, hit != null)
@@ -286,6 +445,11 @@ class CalendarFeeds(
         private const val NEVER = Long.MIN_VALUE
         /** An old copy from the server is asked for again sooner. */
         const val STALE_TTL_MS = 60_000L
+        /** Months kept on the phone around today, besides the ones on screen. */
+        const val KEEP_MONTHS_BEFORE = 2L
+        const val KEEP_MONTHS_AFTER = 6L
+
+        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
         /** Gaps between automatic retries; the last one repeats. Same as the web app. */
         val RETRY_DELAYS_MS = listOf(5_000L, 15_000L, 60_000L)
 

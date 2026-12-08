@@ -92,8 +92,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val repo = ot.repo
     val prefs = ot.prefs
     val auth = ot.auth
-    /** Events of subscribed calendars for the calendar tab (online only, read-only). */
-    val feeds = org.opentick.android.ui.calendar.CalendarFeeds(ot.api, prefs, viewModelScope)
+    /** Events of subscribed calendars for the calendar tab (read-only, kept on the phone for offline use). */
+    val feeds = org.opentick.android.ui.calendar.CalendarFeeds(ot.api, prefs, viewModelScope, org.opentick.android.ui.calendar.FeedStore.file(app.filesDir))
     /** Habits and the weight log (online only). */
     val habits = org.opentick.android.ui.habits.HabitsStore(ot.api, prefs, viewModelScope)
     /** Contacts, groups and tags (online only). */
@@ -134,6 +134,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             prefs.mode.collect { if (it != AccountMode.NONE && data.value.inbox == null) repo.ensureInbox() }
+        }
+        // Subscribed calendars: load this month and the next right away, so
+        // they're on the phone for when the connection is gone. Signing out
+        // forgets them.
+        viewModelScope.launch {
+            prefs.mode.collect { if (it == AccountMode.SERVER) feeds.preload() else feeds.forget() }
         }
         // The habit widgets show what the Habits tab loaded and changed.
         viewModelScope.launch {
