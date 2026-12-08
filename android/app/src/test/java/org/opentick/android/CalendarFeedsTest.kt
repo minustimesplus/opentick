@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,6 +23,7 @@ import org.opentick.android.data.Prefs
 import org.opentick.android.ui.calendar.CalendarFeeds
 import org.opentick.android.ui.calendar.FeedProblem
 import org.opentick.android.ui.calendar.FeedSource
+import org.opentick.android.ui.calendar.FeedStore
 import org.opentick.android.ui.calendar.describe
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -164,6 +166,94 @@ class CalendarFeedsTest {
         assertNull(feeds.listProblem.value)
         assertTrue(feeds.problems.value.isEmpty())
         assertEquals(listOf("Moved standup"), titles())
+    }
+
+    /** A [FeedStore] in memory: what a restarted app would read back. */
+    private class MemoryStore : FeedStore {
+        var text: String? = null
+        override fun read() = text
+        override fun write(text: String?) { this.text = text }
+    }
+
+    private fun feedsWith(store: FeedStore, src: FakeSource = source) =
+        CalendarFeeds(src, prefs, test, dispatcher, store) { test.testScheduler.currentTime }
+
+    @Test
+    fun showsTheEventsKeptOnThePhoneAfterARestartOffline() = with(test) {
+        val store = MemoryStore()
+        source.answers += { events("Lecture") }
+        feedsWith(store).show(setOf(month))
+        runCurrent()
+        assertNotNull(store.text)
+
+        // The app was killed; it starts again without a connection.
+        val offline = FakeSource().apply {
+            subs = { throw IOException("no network") }
+            answers += { throw IOException("no network") }
+        }
+        val restarted = feedsWith(store, offline)
+        restarted.show(setOf(month))
+        runCurrent()
+        assertEquals(listOf("Lecture"), restarted.events.value.map { it.title })
+        assertEquals(listOf(sub), restarted.subscriptions.value)
+        assertEquals(FeedProblem.Offline(cached = true), restarted.listProblem.value)
+
+        // Online again: the kept copy is replaced, not trusted as current.
+        offline.subs = { listOf(sub) }
+        offline.answers.clear()
+        offline.answers += { events("Moved lecture") }
+        restarted.retryNow()
+        runCurrent()
+        assertNull(restarted.listProblem.value)
+        assertEquals(listOf("Moved lecture"), restarted.events.value.map { it.title })
+    }
+
+    @Test
+    fun preloadKeepsTheCurrentMonthsWithoutOpeningTheCalendar() = with(test) {
+        val store = MemoryStore()
+        source.answers += { events("Lecture") }
+        feedsWith(store).preload(month.atDay(5))
+        runCurrent()
+        assertEquals(2, source.calls) // this month and the next
+
+        val restarted = feedsWith(store, FakeSource().apply { subs = { throw IOException("no network") } })
+        restarted.show(setOf(month))
+        runCurrent()
+        assertEquals(listOf("Lecture"), restarted.events.value.map { it.title })
+    }
+
+    @Test
+    fun reloadingOfflineKeepsTheEvents() = with(test) {
+        source.answers += { events("Lecture") }
+        feeds.show(setOf(month))
+        runCurrent()
+        source.subs = { throw IOException("no network") }
+        source.answers.clear()
+        source.answers += { throw IOException("no network") }
+        feeds.refresh()
+        runCurrent()
+        assertEquals(listOf("Lecture"), titles())
+    }
+
+    @Test
+    fun ignoresWhatAnotherServerLeftAndForgetsOnSignOut() = with(test) {
+        val store = MemoryStore()
+        source.answers += { events("Lecture") }
+        val first = feedsWith(store)
+        first.show(setOf(month))
+        runCurrent()
+
+        prefs.serverUrl = "https://other.example.com"
+        val other = feedsWith(store, FakeSource().apply { subs = { throw IOException("no network") } })
+        other.show(setOf(month))
+        runCurrent()
+        assertTrue(other.events.value.isEmpty())
+        assertTrue(other.subscriptions.value.isEmpty())
+
+        first.forget()
+        runCurrent()
+        assertNull(store.text)
+        assertTrue(first.events.value.isEmpty())
     }
 
     @Test
