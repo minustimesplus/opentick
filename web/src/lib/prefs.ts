@@ -1,6 +1,7 @@
 import {reactive, watch} from 'vue'
 import type {ThemeColor} from './theme'
 import type {TimelineScale} from './timeline'
+import type {ListGroup, ListSort} from './listGrouping'
 import {isMobile} from './viewport'
 import {smartListDefaults, type SmartListKey, type Visibility} from './smartLists'
 
@@ -65,7 +66,13 @@ export interface Prefs {
 	habitWeightOpen: boolean
 	/** Whether the calendar shows archived events of subscribed calendars (faded) or hides them. */
 	calendarShowArchived: boolean
-	listSort: Record<string, 'date' | 'priority' | 'title' | 'created' | 'custom'>
+	listSort: Record<string, ListSort>
+	/** Reverse the list's sort (not the custom order). */
+	listSortDesc: Record<string, boolean>
+	/** Group by per list key; missing keeps the list's default sections. */
+	listGroup: Record<string, ListGroup>
+	/** "Show Details": description preview and subtask/checklist progress under each title. */
+	listShowDetails: Record<string, boolean>
 	listShowCompleted: Record<string, boolean>
 	/** Layout per list key: plain list, kanban columns or timeline. */
 	listView: Record<string, 'list' | 'kanban' | 'timeline'>
@@ -171,6 +178,9 @@ const defaults: Prefs = {
 	habitWeightOpen: false,
 	calendarShowArchived: false,
 	listSort: {},
+	listSortDesc: {},
+	listGroup: {},
+	listShowDetails: {},
 	listShowCompleted: {},
 	listView: {},
 	timelineScale: 'week',
