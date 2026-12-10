@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import {computed, nextTick, onBeforeUnmount, ref, watch} from 'vue'
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
-import {Archive, ArchiveRestore, ArrowUpDown, ChevronDown, ChevronRight, Columns3, ChartGantt, ChartSpline, List, ListCollapse, Menu, MoreHorizontal, PanelLeft, Pencil, Plus, Printer, Settings2, Share2, SquareCheckBig, Trash2, Check, Tag, Filter} from 'lucide-vue-next'
+import {Archive, ArchiveRestore, ArrowUpDown, ChevronDown, ChevronRight, Columns3, ChartGantt, ChartSpline, List, ListCollapse, Menu, MoreHorizontal, PanelLeft, Pencil, Plus, Printer, Settings2, Share2, SquareCheckBig, Trash2, Check, Tag, Filter, CalendarClock} from 'lucide-vue-next'
 import ListSidebar from '@/components/ListSidebar.vue'
 import TaskRow from '@/components/TaskRow.vue'
 import TaskDetail from '@/components/TaskDetail.vue'
@@ -13,6 +13,7 @@ import FilterEditDialog from '@/components/FilterEditDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
 import TrashList from '@/components/TrashList.vue'
 import SummaryView from '@/components/SummaryView.vue'
+import BatchPanel from '@/components/BatchPanel.vue'
 import {filterIdOf} from '@/lib/filters'
 import type {Task} from '@/api/types'
 import {parentId, useData, type TaskPatch} from '@/stores/data'
@@ -22,7 +23,13 @@ import {
 	addDays, dateKey, dayDiff, fmtDayMonth, fmtLongDate, fmtWeekdayLong, getSchedule, isOverdue, parseDate,
 	schedulePatch, startOfDay,
 } from '@/lib/dates'
-import {compareTitles, level, splitEmoji} from '@/lib/tasks'
+import {splitEmoji} from '@/lib/tasks'
+import {
+	dateGroups, groupTasks, normalizeGroup, normalizeSort, postponePatch, schedulePatchOf, sectionGroups, sortTasks as sortList,
+	type GroupContext, type GroupTitleKey, type ListGroup, type ListSort, type TaskGroup,
+} from '@/lib/listGrouping'
+import {useBuckets} from '@/lib/useBuckets'
+import {toast} from '@/lib/toast'
 import {openTaskDrawer, ui, type DropZone} from '@/lib/ui'
 import {useShortcuts} from '@/lib/shortcuts'
 import {targetTaskId} from '@/lib/taskActions'
@@ -114,16 +121,18 @@ const layout = computed<'list' | 'kanban' | 'timeline'>({
 })
 
 // ---- sorting ----
-type SortKey = 'date' | 'priority' | 'title' | 'created' | 'custom'
+type SortKey = ListSort
 const sortKey = computed<SortKey>({
-	get: () => prefs.listSort[listKey.value] ?? 'date',
+	get: () => normalizeSort(prefs.listSort[listKey.value] ?? 'date'),
 	set: v => { prefs.listSort[listKey.value] = v },
 })
-
-function dateValue(task: Task) {
-	const s = getSchedule(task)
-	return s ? s.date.getTime() : Number.MAX_SAFE_INTEGER
-}
+const sortDesc = computed({
+	get: () => !!prefs.listSortDesc[listKey.value],
+	set: v => {
+		if (v) prefs.listSortDesc[listKey.value] = true
+		else delete prefs.listSortDesc[listKey.value]
+	},
+})
 
 /** Project whose manual order applies to this view, if any. */
 const orderProject = computed(() => project.value?.id)
@@ -137,22 +146,60 @@ function manualPos(task: Task): number {
 }
 
 function sortTasks(list: Task[]): Task[] {
-	const by: Record<SortKey, (a: Task, b: Task) => number> = {
-		custom: (a, b) => manualPos(a) - manualPos(b) || a.id - b.id,
-		date: (a, b) => dateValue(a) - dateValue(b) || level(b.priority) - level(a.priority) || a.id - b.id,
-		priority: (a, b) => level(b.priority) - level(a.priority) || dateValue(a) - dateValue(b),
-		title: compareTitles,
-		created: (a, b) => (parseDate(b.created)?.getTime() ?? 0) - (parseDate(a.created)?.getTime() ?? 0),
-	}
-	return [...list].sort(by[sortKey.value])
+	return sortList(list, sortKey.value, sortDesc.value, {manualPos})
 }
 
 // ---- sections ----
-interface Section {
-	key: string
-	title: string
-	tasks: Task[]
+type Section = TaskGroup
+
+// ---- grouping ----
+/** The list's Group by setting; undefined keeps its default sections. */
+const groupSetting = computed<ListGroup | undefined>({
+	get: () => normalizeGroup(prefs.listGroup[listKey.value]),
+	set: v => {
+		if (v) prefs.listGroup[listKey.value] = v
+		else delete prefs.listGroup[listKey.value]
+	},
+})
+
+const GROUP_TITLES: Record<GroupTitleKey, Parameters<typeof t>[0]> = {
+	overdue: 'overdue', today: 'today', tomorrow: 'tomorrow', next7: 'next7', later: 'later', noDate: 'noDate',
+	high: 'high', medium: 'medium', low: 'low', none: 'none', noTags: 'listGroupNoTags',
 }
+
+function groupContext(): GroupContext {
+	const lists = [
+		...(data.inboxId ? [{id: data.inboxId, title: t('inbox')}] : []),
+		...data.listProjects.filter(p => p.id !== data.inboxId).map(p => ({id: p.id, title: p.title})),
+	]
+	return {now: new Date(), title: k => t(GROUP_TITLES[k]), lists, labels: data.labels}
+}
+
+// Kanban sections of a list, shown as sections in the list layout.
+const sectionProject = computed(() => layout.value === 'list' && (view.value.kind === 'project' || view.value.kind === 'inbox') ? project.value : undefined)
+const sectionsApi = useBuckets(() => sectionProject.value, () => !!sectionProject.value)
+/** Sections tasks can be in: all but the done one, which only holds completed tasks. */
+const openBuckets = computed(() => sectionsApi.buckets.value.filter(b => b.id !== sectionsApi.doneBucket.value))
+/**
+ * Without a Group by setting a list shows its sections once tasks are spread
+ * over more than one, so untouched lists (all in To-Do) stay flat as before.
+ */
+const sectionMode = computed(() => {
+	if (!sectionProject.value || archived.value || openBuckets.value.length < 1) return false
+	if (groupSetting.value === 'section') return true
+	if (groupSetting.value !== undefined || openBuckets.value.length < 2) return false
+	const used = new Set(openTasks.value.map(task => sectionsApi.bucketOf(task)))
+	return used.size > 1
+})
+
+/** The grouping in effect, for the check mark in the menu. */
+const effectiveGroup = computed<ListGroup>(() => {
+	if (sectionMode.value) return 'section'
+	if (groupSetting.value) return groupSetting.value === 'section' ? 'none' : groupSetting.value
+	const k = view.value.kind
+	if (k === 'today' || k === 'week' || ((k === 'all' || k === 'assigned') && sortKey.value === 'date')) return 'date'
+	return 'none'
+})
 
 const showCompleted = computed({
 	// Completed tasks are hidden unless the list was set to show them.
@@ -232,7 +279,7 @@ const sections = computed<Section[]>(() => {
 	const ids = new Set(pinned.map(task => task.id))
 	const rest = base
 		.map(sec => ({...sec, tasks: sec.tasks.filter(task => !ids.has(task.id))}))
-		.filter(sec => sec.tasks.length || sec.key === 'today')
+		.filter(sec => sec.tasks.length || sec.key === 'today' || sec.keepEmpty)
 	return [{key: 'pinned', title: t('pinned'), tasks: pinned}, ...rest]
 })
 
@@ -253,6 +300,10 @@ const baseSections = computed<Section[]>(() => {
 		}
 		return [...groups.values()]
 	}
+	if (sectionMode.value) return sectionGroups(openTasks.value, openBuckets.value, sectionsApi.bucketOf)
+	const g = groupSetting.value
+	if (g && g !== 'section') return groupTasks(openTasks.value, g, groupContext())
+	if (g === 'section') return [{key: 'all', title: '', tasks: openTasks.value}]
 	if (v.kind === 'today' || v.kind === 'week') {
 		const overdue = openTasks.value.filter(task => isOverdue(task, now) && dayDiff(getSchedule(task)!.date, now) < 0)
 		const rest = openTasks.value.filter(task => !overdue.includes(task))
@@ -271,31 +322,63 @@ const baseSections = computed<Section[]>(() => {
 		return out.filter(s => s.tasks.length || (v.kind === 'today' && s.key === 'today'))
 	}
 	// Like TickTick, All and Assigned to Me sorted by date fall into date sections.
-	if ((v.kind === 'all' || v.kind === 'assigned') && sortKey.value === 'date') return dateSections(openTasks.value, now)
+	if ((v.kind === 'all' || v.kind === 'assigned') && sortKey.value === 'date') return dateGroups(openTasks.value, {now, title: groupContext().title})
 	return [{key: 'all', title: '', tasks: openTasks.value}]
 })
 
-function dateSections(list: Task[], now: Date): Section[] {
-	const buckets: {key: string, title: string, test: (diff: number) => boolean}[] = [
-		{key: 'overdue', title: t('overdue'), test: d => d < 0},
-		{key: 'today', title: t('today'), test: d => d === 0},
-		{key: 'tomorrow', title: t('tomorrow'), test: d => d === 1},
-		{key: 'next7', title: t('next7'), test: d => d > 1 && d < 7},
-		{key: 'later', title: t('later'), test: d => d >= 7},
-	]
-	const out: Section[] = buckets.map(b => ({key: b.key, title: b.title, tasks: []}))
-	const noDate: Section = {key: 'nodate', title: t('noDate'), tasks: []}
-	for (const task of list) {
-		const s = getSchedule(task)
-		if (!s) {
-			noDate.tasks.push(task)
-			continue
-		}
-		// Overdue means past its due time, not just an earlier start.
-		const diff = isOverdue(task, now) ? Math.min(-1, dayDiff(s.date, now)) : Math.max(0, dayDiff(s.date, now))
-		out[buckets.findIndex(b => b.test(diff))].tasks.push(task)
-	}
-	return [...out, noDate].filter(sec => sec.tasks.length)
+// ---- overdue: Postpone ----
+const canPostpone = computed(() => !READ_ONLY.has(view.value.kind) && !archived.value)
+
+/** Moves the section's overdue tasks to today, keeping their times, with undo. */
+async function postpone(sec: Section) {
+	const day = startOfDay(new Date())
+	const now = new Date()
+	const changes = sec.tasks
+		.filter(task => !task.done && isOverdue(task, now))
+		.map(task => ({id: task.id, before: schedulePatchOf(task), after: postponePatch(task, day)}))
+		.filter(c => c.after !== null)
+	if (!changes.length) return
+	// One at a time: SQLite rejects concurrent writes.
+	for (const c of changes) await data.updateTask(c.id, c.after!)
+	toast(t('postponedN', {n: changes.length}), {
+		label: t('undo'),
+		run: async () => {
+			for (const c of changes) await data.updateTask(c.id, c.before)
+		},
+	}, 8000)
+}
+
+// ---- sections in the list layout: drop on a header, add one ----
+const dropSection = ref<string | null>(null)
+
+function onSectionOver(e: DragEvent, sec: Section) {
+	const id = ui.dragTaskId
+	if (sec.bucket === undefined || id === null || data.tasks.get(id)?.project_id !== sectionProject.value?.id) return
+	e.preventDefault()
+	if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+	dropSection.value = sec.key
+}
+
+async function onSectionDrop(e: DragEvent, sec: Section) {
+	dropSection.value = null
+	const task = ui.dragTaskId !== null ? data.tasks.get(ui.dragTaskId) : undefined
+	if (sec.bucket === undefined || !task) return
+	e.preventDefault()
+	collapsed.value[sec.key] = false
+	if (sectionsApi.bucketOf(task) !== sec.bucket) await sectionsApi.moveToEnd(task, sec.bucket)
+}
+
+const addingListSection = ref(false)
+const listSectionDraft = ref('')
+
+async function saveListSection() {
+	const title = listSectionDraft.value.trim()
+	listSectionDraft.value = ''
+	addingListSection.value = false
+	if (!title) return
+	const b = await sectionsApi.addSection(title)
+	// Show the sections right away, as TickTick does.
+	if (b && groupSetting.value !== 'section') groupSetting.value = 'section'
 }
 
 const completedSection = computed(() => CLOSED.has(view.value.kind) ? null : doneTasks.value)
@@ -318,6 +401,15 @@ watch([view, completedOpen], () => {
 }, {immediate: true})
 
 const isEmpty = computed(() => openTasks.value.length === 0)
+
+// ---- Show Details ----
+const showDetails = computed({
+	get: () => !!prefs.listShowDetails[listKey.value],
+	set: v => {
+		if (v) prefs.listShowDetails[listKey.value] = true
+		else delete prefs.listShowDetails[listKey.value]
+	},
+})
 
 // ---- quick add defaults ----
 const quickDefaults = computed<TaskPatch & {project_id?: number}>(() => {
@@ -353,6 +445,71 @@ watch([selectedId, () => prefs.tasksDetail], ([id]) => {
 }, {immediate: true})
 
 watch(selectedId, id => { ui.selectedTaskId = id }, {immediate: true})
+
+// ---- multi-select: Ctrl/Cmd-click toggles, Shift-click selects a range ----
+const multi = ref<number[]>([])
+const multiSet = computed(() => new Set(multi.value))
+const anchorId = ref<number | null>(null)
+const batchIds = computed(() => multi.value.filter(id => data.tasks.has(id)))
+const batching = computed(() => batchIds.value.length >= 2)
+
+/** Task ids in the order they are on screen. */
+const visibleIds = computed(() => {
+	const out: number[] = []
+	for (const s of sections.value) {
+		if (s.title && collapsed.value[s.key]) continue
+		for (const r of nest(s.tasks)) out.push(r.task.id)
+	}
+	if (completedSection.value?.length && showCompleted.value && completedOpen.value) out.push(...completedSection.value.map(task => task.id))
+	return out
+})
+
+function clearMulti() {
+	multi.value = []
+}
+
+function onRowSelect(id: number, e?: MouseEvent) {
+	if (e && (e.ctrlKey || e.metaKey)) {
+		const set = new Set(multi.value.length ? multi.value : selectedId.value !== null ? [selectedId.value] : [])
+		if (set.has(id)) set.delete(id)
+		else set.add(id)
+		anchorId.value = id
+		if (set.size === 1) {
+			multi.value = []
+			select([...set][0])
+		} else {
+			multi.value = [...set]
+		}
+		return
+	}
+	if (e?.shiftKey) {
+		const from = anchorId.value ?? selectedId.value
+		const ids = visibleIds.value
+		const a = from !== null ? ids.indexOf(from) : -1
+		const b = ids.indexOf(id)
+		if (a >= 0 && b >= 0 && a !== b) {
+			multi.value = ids.slice(Math.min(a, b), Math.max(a, b) + 1)
+			return
+		}
+	}
+	multi.value = []
+	anchorId.value = id
+	select(id)
+}
+
+function isRowSelected(id: number) {
+	return batching.value ? multiSet.value.has(id) : id === selectedId.value
+}
+
+function onEsc(e: KeyboardEvent) {
+	if (e.key !== 'Escape' || !multi.value.length) return
+	e.stopPropagation()
+	clearMulti()
+}
+
+onMounted(() => window.addEventListener('keydown', onEsc, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEsc, true))
+watch(listKey, clearMulti)
 onBeforeUnmount(() => { ui.selectedTaskId = null })
 
 /** The task Enter was pressed on: the next task added goes below it. */
@@ -492,6 +649,8 @@ async function onRowDrop(dragged: number, target: number, zone: DropZone) {
 		prefs.collapsed[`t${target}`] = false
 		return
 	}
+	// Dropped beside a task of another section: move it into that section too.
+	if (sectionMode.value && sectionsApi.bucketOf(d) !== sectionsApi.bucketOf(tg)) await sectionsApi.moveToEnd(d, sectionsApi.bucketOf(tg))
 	const pid = orderProject.value
 	if (!pid) return
 	const newParent = parentId(tg) ?? null
@@ -537,8 +696,10 @@ const kanbanEl = ref<InstanceType<typeof KanbanBoard> | null>(null)
 
 function addSection() {
 	pop.value = null
-	kanbanEl.value?.startAddSection()
+	if (layout.value === 'kanban') kanbanEl.value?.startAddSection()
+	else addingListSection.value = true
 }
+const canAddSection = computed(() => !archived.value && (layout.value === 'kanban' || (layout.value === 'list' && !!sectionsApi.view.value)))
 
 async function deleteFilter() {
 	pop.value = null
@@ -591,8 +752,27 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 	{key: 'priority', label: 'sortPriority'},
 	{key: 'title', label: 'sortTitle'},
 	{key: 'created', label: 'sortCreated'},
+	{key: 'modified', label: 'listSortModified'},
+	{key: 'tag', label: 'listSortTag'},
 	{key: 'custom', label: 'sortCustom'},
 ]
+
+const groups = computed(() => {
+	const all: {key: ListGroup, label: Parameters<typeof t>[0]}[] = [
+		{key: 'none', label: 'listGroupNone'},
+		{key: 'list', label: 'listGroupList'},
+		{key: 'date', label: 'listGroupDate'},
+		{key: 'priority', label: 'listGroupPriority'},
+		{key: 'tag', label: 'listGroupTag'},
+		{key: 'section', label: 'listGroupSection'},
+	]
+	return all.filter(g => g.key !== 'section' || !!sectionProject.value)
+})
+
+function setGroup(g: ListGroup) {
+	groupSetting.value = g
+	pop.value = null
+}
 </script>
 
 <template>
@@ -678,10 +858,24 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 				</div>
 				<div v-else class="sections">
 					<template v-for="s in sections" :key="s.key">
-						<div v-if="s.title" class="sec-head" @click="collapsed[s.key] = !collapsed[s.key]">
+						<div
+							v-if="s.title"
+							class="sec-head"
+							:class="{'drop-target': dropSection === s.key}"
+							@click="collapsed[s.key] = !collapsed[s.key]"
+							@dragover="onSectionOver($event, s)"
+							@dragleave="dropSection === s.key && (dropSection = null)"
+							@drop="onSectionDrop($event, s)"
+						>
 							<component :is="collapsed[s.key] ? ChevronRight : ChevronDown" :size="14" />
 							<span :class="{overdue: s.key === 'overdue'}">{{ s.title }}</span>
 							<span class="sec-count">{{ s.tasks.length }}</span>
+							<button
+								v-if="s.key === 'overdue' && canPostpone"
+								class="postpone"
+								:title="t('postponeHint')"
+								@click.stop="postpone(s)"
+							><CalendarClock :size="14" /> {{ t('postpone') }}</button>
 						</div>
 						<template v-if="!collapsed[s.key]">
 							<TaskRow
@@ -691,16 +885,29 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 								:depth="r.depth"
 								:child-count="r.childCount"
 								:expanded="!prefs.collapsed[`t${r.task.id}`]"
-								:selected="r.task.id === selectedId"
+								:selected="isRowSelected(r.task.id)"
 								:show-list="view.kind !== 'project' && view.kind !== 'inbox'"
+								:details="showDetails"
 								droppable
 								:reorderable="!!orderProject"
-								@select="select"
+								@select="onRowSelect"
 								@toggle="toggleChildren"
 								@drop="onRowDrop"
 							/>
 						</template>
 					</template>
+
+					<div v-if="addingListSection" class="sec-add">
+						<input
+							v-model="listSectionDraft"
+							v-focus
+							class="input"
+							:placeholder="t('sectionName')"
+							@keydown.enter.prevent="saveListSection"
+							@keydown.esc.stop="addingListSection = false; listSectionDraft = ''"
+							@blur="saveListSection"
+						>
+					</div>
 
 					<div v-if="view.kind === 'wontdo' && !doneTasks.length" class="empty-state">
 						<div class="sub">{{ t('noWontDoTasks') }}</div>
@@ -731,20 +938,30 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 								v-for="task in completedSection"
 								:key="task.id"
 								:task="task"
-								:selected="task.id === selectedId"
+								:selected="isRowSelected(task.id)"
 								:show-list="view.kind !== 'project' && view.kind !== 'inbox'"
-								@select="select"
+								:details="showDetails"
+								@select="onRowSelect"
 							/>
 						</template>
 					</template>
 				</div>
+				<BatchPanel
+					v-if="batching && layout === 'list'"
+					class="batch-float"
+					:class="{'with-pane': prefs.tasksDetail}"
+					:ids="batchIds"
+					bar
+					@clear="clearMulti"
+				/>
 			</div>
 		</section>
 
 		<template v-if="(layout === 'list' || selectedId) && prefs.tasksDetail">
 		<div class="resizer detail-resizer" @pointerdown="startResize($event, 'detailWidth', DETAIL_RANGE, -1)" />
 		<section class="detail-pane" :style="{width: clamp(prefs.detailWidth, DETAIL_RANGE) + 'px'}">
-			<TaskDetail v-if="selectedId && data.tasks.has(selectedId)" :key="selectedId" :task-id="selectedId" @deleted="router.push(`/tasks/${listKey}`)" @open="select" />
+			<BatchPanel v-if="batching && layout === 'list'" :ids="batchIds" @clear="clearMulti" />
+			<TaskDetail v-else-if="selectedId && data.tasks.has(selectedId)" :key="selectedId" :task-id="selectedId" @deleted="router.push(`/tasks/${listKey}`)" @open="select" />
 			<div v-else class="empty-state detail-empty">
 				<svg width="200" height="150" viewBox="0 0 200 150" fill="none" stroke="var(--text-4)" stroke-width="2">
 					<rect x="40" y="40" width="90" height="70" rx="6" transform="rotate(-12 85 75)" />
@@ -760,9 +977,20 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 
 		<Popover v-if="pop === 'sort'" :anchor="sortEl" placement="bottom-end" @close="pop = null">
 			<div class="menu">
+				<template v-if="!CLOSED.has(view.kind)">
+					<div class="menu-label">{{ t('groupBy') }}</div>
+					<button v-for="g in groups" :key="g.key" class="menu-item" @click="setGroup(g.key)">
+						<Check :size="15" :style="{visibility: effectiveGroup === g.key ? 'visible' : 'hidden'}" /> {{ t(g.label) }}
+					</button>
+					<div class="menu-sep" />
+				</template>
 				<div class="menu-label">{{ t('sortBy') }}</div>
 				<button v-for="s in sorts" :key="s.key" class="menu-item" @click="sortKey = s.key; pop = null">
 					<Check :size="15" :style="{visibility: sortKey === s.key ? 'visible' : 'hidden'}" /> {{ t(s.label) }}
+				</button>
+				<div class="menu-sep" />
+				<button class="menu-item" :disabled="sortKey === 'custom'" @click="sortDesc = !sortDesc; pop = null">
+					<Check :size="15" :style="{visibility: sortDesc && sortKey !== 'custom' ? 'visible' : 'hidden'}" /> {{ t('listSortReverse') }}
 				</button>
 			</div>
 		</Popover>
@@ -780,14 +1008,15 @@ const sorts: {key: SortKey, label: Parameters<typeof t>[0]}[] = [
 				<button class="menu-item" @click="showCompleted = !showCompleted; pop = null">
 					<SquareCheckBig :size="15" /> {{ showCompleted ? t('hideCompleted') : t('showCompleted') }}
 				</button>
-				<button class="menu-item" disabled :title="t('comingSoon')"><ListCollapse :size="15" /> {{ t('showDetails') }}</button>
+				<button class="menu-item" :disabled="layout !== 'list'" @click="showDetails = !showDetails; pop = null">
+					<ListCollapse :size="15" /> {{ showDetails ? t('hideDetails') : t('showDetails') }}
+				</button>
 				<button class="menu-item" disabled :title="t('comingSoon')"><Settings2 :size="15" /> {{ t('viewOptions') }}</button>
 				<template v-if="view.kind === 'project' && project">
 					<div class="menu-sep" />
 					<button
 						class="menu-item"
-						:disabled="layout !== 'kanban' || archived"
-						:title="layout !== 'kanban' ? t('comingSoon') : undefined"
+						:disabled="!canAddSection"
 						@click="addSection"
 					><Plus :size="15" /> {{ t('addSection') }}</button>
 					<button v-if="!archived" class="menu-item" :class="{accent: shared}" @click="sharing = true; pop = null"><Share2 :size="15" /> {{ t('share') }}</button>
@@ -985,6 +1214,52 @@ h1.editable:hover {
 .sec-count {
 	color: var(--text-3);
 	font-weight: 400;
+}
+
+.sec-head.drop-target {
+	border-radius: 6px;
+	box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.postpone {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	padding: 3px 8px;
+	border-radius: 6px;
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--accent);
+}
+
+.postpone:hover {
+	background: var(--bg-hover);
+}
+
+.sec-add {
+	padding: 8px 4px;
+}
+
+.sec-add .input {
+	width: 100%;
+}
+
+.content {
+	position: relative;
+}
+
+.batch-float {
+	position: sticky;
+	bottom: 12px;
+	z-index: 5;
+	margin-top: 12px;
+}
+
+@media (min-width: 1101px) {
+	.batch-float.with-pane {
+		display: none;
+	}
 }
 
 .empty-state {
