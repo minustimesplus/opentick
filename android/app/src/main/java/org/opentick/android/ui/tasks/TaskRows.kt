@@ -66,6 +66,9 @@ fun TaskRows(
     val bounds = remember { mutableStateMapOf<Long, Pair<Float, Float>>() }
     val haptic = LocalHapticFeedback.current
     val currentRows by rememberUpdatedState(rows)
+    // The gesture detector outlives recompositions; read the latest callback and tasks through these.
+    val currentDrop by rememberUpdatedState(onDrop)
+    fun latest(id: Long) = currentRows.firstOrNull { it.task.id == id }?.task
 
     fun dropTarget(): Pair<TaskEntity, DropZone>? {
         val id = dragId ?: return null
@@ -99,7 +102,7 @@ fun TaskRows(
                     onDelete = { onDelete(t) },
                     onLongClick = { vm.actionsTaskId.value = t.id },
                     nesting = RowNesting(n.depth, n.childCount, t.id in collapsed) { toggleFold(t.id) },
-                    gestures = onDrop?.let { drop ->
+                    gestures = onDrop?.let {
                         Modifier.rowGestures(
                             t.id,
                             onClick = { vm.openTaskId.value = t.id },
@@ -113,8 +116,9 @@ fun TaskRows(
                                 val tg = dropTarget()
                                 dragId = null
                                 dragDy = 0f
+                                val dragged = latest(t.id)
                                 if (!moved) vm.actionsTaskId.value = t.id
-                                else if (tg != null) drop.drop(t, tg.first, tg.second)
+                                else if (tg != null && dragged != null) currentDrop?.drop(dragged, tg.first, tg.second)
                             },
                         )
                     },
