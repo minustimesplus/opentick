@@ -82,9 +82,28 @@ import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.priorityColor
 import org.opentick.android.util.formatDue
+import org.opentick.android.data.encodeReminders
+import org.opentick.android.data.parseReminders
+import org.opentick.android.ui.components.DateDetail
+import org.opentick.android.ui.components.MarkdownText
+import org.opentick.android.util.RepeatFields
+import org.opentick.android.util.describeRepeat
+import org.opentick.android.util.reminderLabel
+import org.opentick.android.util.repeatSpec
+import org.opentick.android.util.toLocalDate
+import org.opentick.android.util.toggleCheck
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.SubdirectoryArrowLeft
+import androidx.compose.ui.focus.focusRequester
 import org.opentick.android.util.isOverdue
 
 /** Full screen task editor, like TickTick's task detail page. Edits save as you type. */
+@Composable
+private fun SectionHeaderSmall(title: String) {
+    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = LocalExtra.current.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 14.dp))
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, FlowPreview::class)
 @Composable
 fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
@@ -99,6 +118,8 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     var showList by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // The description shows as Markdown; tap it to edit the text.
+    var editingDesc by remember(taskId) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
 
     BackHandler(onBack = onClose)
@@ -109,6 +130,8 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
         title = t.title
         desc = t.description
     }
+    // Comments and attachments live on the server.
+    LaunchedEffect(taskId) { vm.extras.loadDetail(taskId) }
     LaunchedEffect(taskId) {
         androidx.compose.runtime.snapshotFlow { title to desc }.drop(1).debounce(400).collect { (ti, de) ->
             if (ti != null && de != null) vm.update(taskId) { it.copy(title = ti, description = de) }
@@ -123,6 +146,7 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     }
     val project = data.projectMap[t.projectId]
     val tagTitles = t.labelIdList.mapNotNull { data.labelMap[it]?.title }
+    val reminders = remember(t.reminders) { parseReminders(t.reminders) }
 
     Scaffold(
         containerColor = extra.card,
@@ -147,6 +171,11 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                                 text = { Text(if (t.wontDo) "Reopen" else "Won't do") },
                                 leadingIcon = { Icon(Icons.Outlined.DoNotDisturbOn, null) },
                                 onClick = { menu = false; vm.toggleWontDo(t) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (t.pinned) "Unpin" else "Pin") },
+                                leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+                                onClick = { menu = false; vm.update(taskId) { it.copy(isFavorite = !it.pinned) } },
                             )
                             DropdownMenuItem(
                                 text = { Text("Duplicate") },
@@ -197,6 +226,10 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                     Icon(Icons.Outlined.CalendarToday, null, tint = c, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(t.dueDate?.let { org.opentick.android.util.formatDueLong(it) } ?: "Date & Reminder", color = c, fontSize = 15.sp)
+                    if (reminders.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Outlined.Alarm, "Reminder", tint = c, modifier = Modifier.size(16.dp))
+                    }
                     if (t.isRepeating) {
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Outlined.Repeat, "Repeats", tint = c, modifier = Modifier.size(16.dp))
@@ -211,6 +244,17 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 }
             }
             HorizontalDivider(color = extra.divider)
+            // A subtask links back to its parent.
+            t.parentId?.let { pid -> data.tasks.firstOrNull { it.id == pid && !it.deleted } }?.let { parent ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openTaskId.value = parent.id }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.SubdirectoryArrowLeft, null, tint = extra.textTertiary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(parent.title.ifBlank { "Untitled" }, fontSize = 13.sp, color = extra.textSecondary, maxLines = 1)
+                }
+            }
             val plain = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -223,15 +267,26 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 colors = plain,
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextField(
-                value = desc ?: t.description,
-                onValueChange = { desc = it },
-                placeholder = { Text("Description", color = extra.textTertiary) },
-                colors = plain,
-                textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, lineHeight = 22.sp),
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 4,
-            )
+            val text = desc ?: t.description
+            if (editingDesc || text.isBlank()) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                TextField(
+                    value = text,
+                    onValueChange = { desc = it },
+                    placeholder = { Text("Description", color = extra.textTertiary) },
+                    colors = plain,
+                    textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, lineHeight = 22.sp),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    minLines = 4,
+                )
+                LaunchedEffect(editingDesc) { if (editingDesc) runCatching { focus.requestFocus() } }
+            } else {
+                MarkdownText(
+                    text,
+                    Modifier.fillMaxWidth().clickable { editingDesc = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    onToggleCheck = { line -> desc = toggleCheck(text, line) },
+                )
+            }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { showTags = true }) {
                     Icon(Icons.Outlined.Sell, "Tags", tint = extra.textTertiary, modifier = Modifier.size(18.dp))
@@ -240,11 +295,23 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 }
                 LabelMenu(showTags, data.labels, tagTitles, { vm.setLabels(taskId, it) }, { showTags = false })
             }
-            if (t.isRepeating) {
+            if (t.isRepeating || reminders.isNotEmpty()) {
+                val anchor = t.dueDate?.toLocalDate()
                 Text(
-                    "Repeats. Completing it moves it to the next date once synced.",
-                    fontSize = 12.sp, color = extra.textTertiary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    listOfNotNull(
+                        reminders.takeIf { it.isNotEmpty() }?.joinToString(", ") { reminderLabel(it) }?.let { "Reminder: $it" },
+                        t.repeatSpec()?.let { "Repeats ${describeRepeat(it, anchor).replaceFirstChar { c -> c.lowercase() }}. Completing it moves it to the next date once synced." },
+                    ).joinToString("\n"),
+                    fontSize = 12.sp, color = extra.textTertiary,
+                    modifier = Modifier.clickable { showDate = true }.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+            SubtaskSection(vm, t, data)
+            if (mode == org.opentick.android.data.AccountMode.SERVER) {
+                SectionHeaderSmall("Assignees")
+                AssigneeSection(vm, t, data)
+                AttachmentSection(vm, t)
+                CommentSection(vm, t)
             }
             Spacer(Modifier.size(24.dp))
             Text(
@@ -260,6 +327,15 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     }
 
     if (showDate) {
-        DueDateSheet(t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false }, repeatLabel = if (t.isRepeating) "Repeats" else null)
+        DueDateSheet(
+            t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false },
+            detail = DateDetail(reminders, t.repeatSpec()) { due, rem, rep ->
+                vm.update(taskId) {
+                    val r = rep ?: RepeatFields(it.repeatRule, it.repeatAfter, it.repeatMode)
+                    it.copy(dueDate = due, reminders = encodeReminders(rem), repeatRule = r.rule, repeatAfter = r.after, repeatMode = r.mode)
+                }
+                showDate = false
+            },
+        )
     }
 }

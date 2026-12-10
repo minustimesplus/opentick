@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CloudOff
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +102,10 @@ fun TaskRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    nesting: RowNesting = RowNesting.NONE,
+    /** Replaces the row's tap and long press, e.g. to also drag it (see TaskRows). */
+    gestures: Modifier? = null,
+    modifier: Modifier = Modifier,
 ) {
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = {
@@ -110,6 +118,7 @@ fun TaskRow(
         positionalThreshold = { it * 0.35f },
     )
     SwipeToDismissBox(
+        modifier = modifier,
         state = state,
         backgroundContent = {
             val dir = state.dismissDirection
@@ -127,7 +136,14 @@ fun TaskRow(
             }
         },
     ) {
-        TaskRowContent(task, project, labels, showProject, onToggle, onClick, onLongClick)
+        TaskRowContent(task, project, labels, showProject, onToggle, onClick, onLongClick, nesting, gestures)
+    }
+}
+
+/** Where a row sits among subtasks: its depth, how many subtasks it has listed, and folding them. */
+data class RowNesting(val depth: Int = 0, val childCount: Int = 0, val collapsed: Boolean = false, val onToggle: (() -> Unit)? = null) {
+    companion object {
+        val NONE = RowNesting()
     }
 }
 
@@ -141,15 +157,18 @@ fun TaskRowContent(
     onToggle: () -> Unit,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    nesting: RowNesting = RowNesting.NONE,
+    gestures: Modifier? = null,
 ) {
     val p = LocalExtra.current
+    Box {
     Row(
         Modifier
             .fillMaxWidth()
             .background(p.card)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(gestures ?: Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick))
             .heightIn(min = 48.dp)
-            .padding(start = 8.dp, end = 16.dp),
+            .padding(start = 8.dp + SUBTASK_INDENT * nesting.depth, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TaskCheckbox(task.done, task.priority, onToggle, wontDo = task.wontDo)
@@ -186,8 +205,31 @@ fun TaskRowContent(
                 Text(project.title, fontSize = 12.sp, color = p.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
+        // Folded subtasks: how many are hidden, like the web.
+        if (nesting.childCount > 0 && nesting.collapsed) {
+            Spacer(Modifier.width(6.dp))
+            Text("${nesting.childCount}", fontSize = 12.sp, color = p.count, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(p.page).padding(horizontal = 6.dp, vertical = 1.dp))
+        }
+    }
+    // The fold arrow sits in the indent, left of the checkbox.
+    if (nesting.childCount > 0 && nesting.onToggle != null) {
+        Box(
+            Modifier.padding(start = SUBTASK_INDENT * nesting.depth).size(width = 18.dp, height = 48.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = nesting.onToggle)
+                .semantics { contentDescription = if (nesting.collapsed) "Show subtasks" else "Hide subtasks" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (nesting.collapsed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                null, tint = p.count, modifier = Modifier.size(16.dp),
+            )
+        }
+    }
     }
 }
+
+/** How far each level of subtasks is indented. */
+val SUBTASK_INDENT = 22.dp
 
 @Composable
 fun LabelChip(label: LabelEntity) {

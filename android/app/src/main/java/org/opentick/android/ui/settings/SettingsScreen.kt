@@ -289,7 +289,7 @@ fun PomoSettings(vm: MainViewModel) {
 
 /** Smart lists the phone has, by web key (web Settings > Smart List). */
 private val PHONE_SMART_LISTS = listOf(
-    "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "inbox" to "Inbox",
+    "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "assigned" to "Assigned to Me", "inbox" to "Inbox",
     "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
 )
 
@@ -318,7 +318,7 @@ fun GeneralSettings(vm: MainViewModel) {
             }
         }
         Text(
-            "Shared with the web and desktop apps. Summary, Filters and Assigned to Me are set there.",
+            "Shared with the web and desktop apps. Summary and saved filters are set there.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
     }

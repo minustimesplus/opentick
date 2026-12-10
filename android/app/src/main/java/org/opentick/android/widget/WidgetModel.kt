@@ -29,6 +29,7 @@ fun ListSel.widgetKey(): String = when (this) {
     is ListSel.Smart -> kind.key
     is ListSel.Project -> "p:$id"
     is ListSel.Label -> "l:$id"
+    is ListSel.Filter -> "today"
 }
 
 fun parseWidgetKey(key: String?): ListSel {
@@ -43,12 +44,14 @@ fun resolveWidgetList(sel: ListSel, d: Data): ListSel = when (sel) {
     is ListSel.Smart -> sel
     is ListSel.Project -> if (sel.id in d.projectMap) sel else ListSel.Smart(SmartList.TODAY)
     is ListSel.Label -> if (sel.id in d.labelMap) sel else ListSel.Smart(SmartList.TODAY)
+    is ListSel.Filter -> ListSel.Smart(SmartList.TODAY) // saved filters need the server
 }
 
 fun widgetListTitle(sel: ListSel, d: Data): String = when (sel) {
     is ListSel.Smart -> sel.kind.title
     is ListSel.Project -> d.projectMap[sel.id]?.title ?: "List"
     is ListSel.Label -> d.labelMap[sel.id]?.let { "#" + it.title } ?: "Tag"
+    is ListSel.Filter -> "Filter"
 }
 
 /**
