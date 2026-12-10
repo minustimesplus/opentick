@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ProjectEntity::class, LabelEntity::class, TaskEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -20,7 +20,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "opentick.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /** Folders (parent lists) and task time ranges for the calendar. */
@@ -29,6 +29,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE projects ADD COLUMN parentServerId INTEGER")
                 db.execSQL("ALTER TABLE tasks ADD COLUMN startDate INTEGER")
                 db.execSQL("ALTER TABLE tasks ADD COLUMN endDate INTEGER")
+            }
+        }
+
+        /** The task's reminder times, so reminders fire at the time they were set for. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN reminders TEXT NOT NULL DEFAULT ''")
             }
         }
     }

@@ -112,6 +112,7 @@ data class ApiTask(
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("start_date") val startDate: String? = null,
     @SerialName("end_date") val endDate: String? = null,
+    val reminders: List<ApiReminder>? = null,
     val priority: Int = 0,
     @SerialName("project_id") val projectId: Long = 0,
     val labels: List<ApiLabel>? = null,
@@ -127,6 +128,10 @@ data class ApiTask(
 
 @Serializable
 data class ApiRelated(val id: Long)
+
+/** One reminder of a task. The server always computes the absolute [reminder] time. */
+@Serializable
+data class ApiReminder(val reminder: String = "")
 
 /** A subscribed ICS calendar (web: Calendar → Subscribe). Read-only on the phone. */
 @Serializable

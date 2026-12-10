@@ -428,6 +428,7 @@ class Repository(
         dueDate = parseServerDate(r.dueDate),
         startDate = parseServerDate(r.startDate),
         endDate = parseServerDate(r.endDate),
+        reminders = joinIds(r.reminders?.mapNotNull { parseServerDate(it.reminder) } ?: local.reminderTimes),
         priority = r.priority,
         repeatAfter = r.repeatAfter,
         repeatMode = r.repeatMode,

@@ -21,11 +21,59 @@ import org.opentick.android.R
 import org.opentick.android.data.Prefs
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.data.TaskEntity
+import org.opentick.android.util.formatDue
+import org.opentick.android.util.formatTime
 import org.opentick.android.util.isAllDay
 
+/** One notification to fire: a task's reminder, or its due time when it has none. */
+data class ReminderSlot(val taskId: Long, val at: Long) {
+    /** Identifies the alarm between runs, so alarms that are gone can be cancelled. */
+    val key: String get() = "$taskId@$at"
+}
+
+/** Android caps the alarms per app; the nearest ones matter. */
+const val MAX_REMINDER_ALARMS = 100
+
+/** How far ahead alarms are scheduled. */
+const val REMINDER_HORIZON: Long = 14L * 24 * 3600 * 1000
+
+/** All-day tasks remind at 9:00 on their day, like the server's "on the day at 9:00". */
+fun dueReminderTime(dueDate: Long): Long =
+    if (isAllDay(dueDate)) dueDate - (23 * 60 + 59 - 9 * 60) * 60_000L else dueDate
+
 /**
- * Local notifications at a task's due time. They are scheduled on the device,
- * so they fire offline too. All-day tasks remind at 9:00 on the day.
+ * The notifications to schedule for [tasks]: every reminder time of every open
+ * task between now and [horizon], or the due time of a task without reminders,
+ * nearest first. A task with two reminders therefore fires twice.
+ */
+fun reminderSlots(
+    tasks: List<TaskEntity>,
+    enabled: Boolean,
+    now: Long,
+    horizon: Long = REMINDER_HORIZON,
+    limit: Int = MAX_REMINDER_ALARMS,
+): List<ReminderSlot> {
+    if (!enabled) return emptyList()
+    val from = now + 1
+    val until = now + horizon
+    return tasks
+        .filter { !it.done && !it.deleted }
+        .flatMap { task ->
+            val times = task.reminderTimes.ifEmpty {
+                listOfNotNull(task.dueDate?.let { dueReminderTime(it) })
+            }
+            times.map { ReminderSlot(task.id, it) }
+        }
+        .filter { it.at in from..until }
+        .distinctBy { it.key }
+        .sortedBy { it.at }
+        .take(limit)
+}
+
+/**
+ * Local notifications at a task's reminder times. They are scheduled on the
+ * device, so they fire offline and without the server. Tasks without reminders
+ * remind at their due time; all-day tasks at 9:00 on the day.
  */
 class Reminders(private val context: Context, private val prefs: Prefs) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -36,34 +84,26 @@ class Reminders(private val context: Context, private val prefs: Prefs) {
     }
 
     fun reschedule(tasks: List<TaskEntity>, @Suppress("UNUSED_PARAMETER") projects: List<ProjectEntity>) {
-        val now = System.currentTimeMillis()
-        val horizon = now + 14L * 24 * 3600 * 1000
-        val wanted = if (!prefs.remindersEnabled) emptyMap() else tasks
-            .filter { !it.done && !it.deleted && it.dueDate != null }
-            .mapNotNull { t ->
-                val at = if (isAllDay(t.dueDate!!)) t.dueDate - (23 * 60 + 59 - 9 * 60) * 60_000L else t.dueDate
-                if (at in (now + 1)..horizon) t to at else null
-            }
-            // Android caps alarms per app; the nearest ones matter.
-            .sortedBy { it.second }
-            .take(100)
-            .associate { (t, at) -> t.id.toString() to (t to at) }
+        val slots = reminderSlots(tasks, prefs.remindersEnabled, System.currentTimeMillis())
+        val titles = tasks.associate { it.id to it.title }
+        val wanted = slots.map { it.key }.toSet()
 
-        for (old in prefs.scheduledReminders - wanted.keys) {
-            alarms.cancel(pending(old.toLong(), "", 0))
+        for (gone in prefs.scheduledReminders - wanted) {
+            alarms.cancel(pending(gone, "", 0))
         }
-        for ((_, pair) in wanted) {
-            val (t, at) = pair
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(t.id, t.title, at))
+        for (slot in slots) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot.at, pending(slot.key, titles[slot.taskId].orEmpty(), slot.at))
         }
-        prefs.scheduledReminders = wanted.keys
+        prefs.scheduledReminders = wanted
     }
 
-    private fun pending(taskId: Long, title: String, at: Long): PendingIntent {
+    private fun pending(key: String, title: String, at: Long): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java)
-            .putExtra("task_id", taskId).putExtra("title", title).putExtra("at", at)
+            .putExtra("task_id", key.substringBefore('@').toLongOrNull() ?: 0L)
+            .putExtra("title", title)
+            .putExtra("at", at)
         return PendingIntent.getBroadcast(
-            context, taskId.toInt(), intent,
+            context, key.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -105,11 +145,12 @@ class ReminderReceiver : BroadcastReceiver() {
                     Intent(context, ReminderReceiver::class.java).setAction(ACTION_COMPLETE).putExtra("task_id", taskId),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                val due = task.dueDate
                 val n = NotificationCompat.Builder(context, Reminders.CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setColor(0xFF4772FA.toInt())
                     .setContentTitle(task.title)
-                    .setContentText(org.opentick.android.util.formatDue(task.dueDate!!))
+                    .setContentText(if (due != null) formatDue(due) else formatTime(intent.getLongExtra("at", 0)))
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
