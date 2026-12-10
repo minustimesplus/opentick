@@ -268,7 +268,7 @@ fun NotificationSettings(vm: MainViewModel) {
     var reminders by remember { mutableStateOf(vm.prefs.remindersEnabled) }
     SettingsPage("Sounds & Notifications", vm::back) {
         SettingsCard {
-            SwitchRow("Task reminders", "Notify at a task's due time. All-day tasks remind at 9:00.", reminders) {
+            SwitchRow("Task reminders", "Notify at a task's reminders, or at its due time when it has none. All-day tasks remind at 9:00.", reminders) {
                 reminders = it; vm.prefs.remindersEnabled = it; vm.sync()
             }
         }

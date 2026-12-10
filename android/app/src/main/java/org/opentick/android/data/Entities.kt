@@ -57,6 +57,12 @@ data class TaskEntity(
     /** Scheduled time range from the server; the calendar draws these as blocks. */
     val startDate: Long? = null,
     val endDate: Long? = null,
+    /**
+     * The task's reminders from the server, as epoch millis joined by commas.
+     * The app only reads them: they are set on the web, and drive the local
+     * notifications in org.opentick.android.reminders.
+     */
+    val reminders: String = "",
     /** Vikunja 0-5; the app shows 0 none, 1 low, 2 medium, 3+ high. */
     val priority: Int = 0,
     /** Local label ids, comma separated. */
@@ -74,6 +80,7 @@ data class TaskEntity(
     val version: Int = 0,
 ) {
     val labelIdList: List<Long> get() = parseIds(labelIds)
+    val reminderTimes: List<Long> get() = parseIds(reminders)
     val isRepeating: Boolean get() = repeatAfter > 0 || repeatRule.isNotBlank() || repeatMode == 1
 }
 
