@@ -622,3 +622,115 @@ func TestReminderDueNotificationToMail(t *testing.T) {
 		assert.NotNil(t, n.ToMail("en"))
 	})
 }
+
+// fixtureReminder is reminder 1 of the fixtures: task 27, due at this time.
+var fixtureReminder = time.Date(2018, 12, 1, 1, 12, 4, 0, time.UTC)
+
+// moveReminder shifts a fixture reminder to another time, so a test only sees
+// the reminders it cares about.
+func moveReminder(t *testing.T, s *xorm.Session, id int64, at time.Time) {
+	t.Helper()
+
+	_, err := s.ID(id).Cols("reminder").Update(&TaskReminder{Reminder: at})
+	require.NoError(t, err)
+}
+
+func TestReminderCatchUp(t *testing.T) {
+	t.Run("reminder missed while the server was down is sent", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		// Reminder 2 is on the same task and would fire in the same run.
+		moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+
+		notifs, err := getTasksWithRemindersDueAndTheirUsers(s, fixtureReminder.Add(3*time.Hour))
+		require.NoError(t, err)
+		require.Len(t, notifs, 1)
+		assert.Equal(t, int64(27), notifs[0].Task.ID)
+	})
+	t.Run("reminder older than the catch-up window is not sent", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		// One minute later than reminder 2, so only reminder 1 is out of reach.
+		moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+
+		notifs, err := getTasksWithRemindersDueAndTheirUsers(s, fixtureReminder.Add(ReminderCatchUpWindow+time.Minute))
+		require.NoError(t, err)
+		assert.Empty(t, notifs)
+	})
+	t.Run("two missed reminders of the same task are both sent", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		notifs, err := getTasksWithRemindersDueAndTheirUsers(s, fixtureReminder.Add(3*time.Hour))
+		require.NoError(t, err)
+
+		var taskIDs []int64
+		for _, n := range notifs {
+			taskIDs = append(taskIDs, n.Task.ID)
+		}
+		assert.Equal(t, []int64{27, 27}, taskIDs)
+	})
+	t.Run("reminder in the next minute still follows the old path", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		notifs, err := getTasksWithRemindersDueAndTheirUsers(s, fixtureReminder.Add(-30*time.Second))
+		require.NoError(t, err)
+		require.Len(t, notifs, 1)
+		assert.Equal(t, int64(27), notifs[0].Task.ID)
+	})
+}
+
+func TestReminderCatchUpDoesNotSendTwice(t *testing.T) {
+	t.Run("a caught up reminder is mailed once", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		enableReminderMail(t)
+
+		now := fixtureReminder.Add(3 * time.Hour)
+
+		s := db.NewSession()
+		_, err := s.Where("id = ?", 1).Cols("email_reminders_enabled").Update(&user.User{EmailRemindersEnabled: true})
+		require.NoError(t, err)
+		moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+		require.NoError(t, sendDueReminders(s, now, false))
+		require.NoError(t, s.Commit())
+		s.Close()
+		require.Len(t, mail.SentMails(), 1)
+
+		// What the next cron run (or a restart) does with the same reminder.
+		s = db.NewSession()
+		require.NoError(t, sendDueReminders(s, now, false))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		assert.Len(t, mail.SentMails(), 1)
+		assertSingleReminderNotification(t, 1, 27, 1)
+	})
+	t.Run("the next occurrence of a repeating task is still sent", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		enableReminderMail(t)
+
+		now := fixtureReminder.Add(3 * time.Hour)
+
+		s := db.NewSession()
+		_, err := s.Where("id = ?", 1).Cols("email_reminders_enabled").Update(&user.User{EmailRemindersEnabled: true})
+		require.NoError(t, err)
+		moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+		require.NoError(t, sendDueReminders(s, now, false))
+		require.NoError(t, s.Commit())
+
+		// The repeat helpers move a reminder in place for the next occurrence.
+		moveReminder(t, s, 1, now.Add(-time.Hour))
+		require.NoError(t, sendDueReminders(s, now, false))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		assert.Len(t, mail.SentMails(), 2)
+	})
+}

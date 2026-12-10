@@ -65,6 +65,19 @@ the share dialog still shows the invitation link once, to send by hand.
 
 Use Neon's direct connection string, not the `-pooler` one.
 
+#### Reminders by email
+
+With the mailer configured, task reminders also go out by mail, so they reach
+you without the app being open. Each user turns them on under *Settings →
+Notifications → Email reminders*; on the server they are on by default and can
+be switched off with `VIKUNJA_SERVICE_ENABLEEMAILREMINDERS=false`.
+
+A server that was not running when a reminder came due sends it on the next
+run, as long as it is less than 12 hours late: a laptop whose lid was closed
+overnight delivers the morning's reminders when it wakes, each one once. Older
+reminders are skipped rather than replayed, so a server that was off for a day
+does not empty yesterday into your inbox.
+
 ### Email commands for AI agents (optional)
 
 Agents that can't use MCP, like Instinct, change tasks by emailing a private
