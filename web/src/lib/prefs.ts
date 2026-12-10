@@ -1,6 +1,7 @@
 import {reactive, watch} from 'vue'
 import type {ThemeColor} from './theme'
 import type {TimelineScale} from './timeline'
+import type {MatrixQuadrantView, QuadrantRule} from './matrix'
 import {isMobile} from './viewport'
 import {smartListDefaults, type SmartListKey, type Visibility} from './smartLists'
 
@@ -12,12 +13,7 @@ export type CalendarMode = 'day' | 'week' | 'month' | 'year' | 'agenda'
 export type DateFormat = 'mdy' | 'dmy' | 'ymd'
 export type AltCalendar = 'none' | 'chinese' | 'hebrew' | 'islamic' | 'persian' | 'indian'
 
-export type MatrixGroup = 'priority' | 'list' | 'date' | 'none'
-export type MatrixSort = 'date' | 'priority' | 'title' | 'created' | 'custom'
-export interface MatrixQuadrantView {
-	group: MatrixGroup
-	sort: MatrixSort
-}
+export type {MatrixGroup, MatrixSort, MatrixQuadrantView} from './matrix'
 
 export interface Prefs {
 	language: 'auto' | 'en' | 'fr'
@@ -75,6 +71,8 @@ export interface Prefs {
 	matrixShowDone: boolean
 	/** Grouping and sorting per Eisenhower quadrant (by quadrant id 1-4). */
 	matrixView: Record<number, MatrixQuadrantView>
+	/** Which tasks each Eisenhower quadrant shows (by quadrant id 1-4); missing means the Priority preset. */
+	matrixRules: Record<number, QuadrantRule>
 	/** Manual task order per quadrant, used when its sort is 'custom'. */
 	matrixOrder: Record<number, number[]>
 	/** Client last picked in the MCP setup guide. */
@@ -178,6 +176,7 @@ const defaults: Prefs = {
 	matrixLists: [],
 	matrixShowDone: false,
 	matrixView: {},
+	matrixRules: {},
 	matrixOrder: {},
 	mcpClient: '',
 	focusPomoMinutes: 25,

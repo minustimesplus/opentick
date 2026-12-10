@@ -15,6 +15,7 @@ export const router = createRouter({
 		{path: '/tasks', redirect: '/tasks/today'},
 		{path: '/tasks/:list/:taskId?', name: 'tasks', component: () => import('./views/TasksView.vue')},
 		{path: '/matrix', name: 'matrix', component: () => import('./views/MatrixView.vue')},
+		{path: '/matrix/:quadrant([1-4])', name: 'matrixQuadrant', component: () => import('./views/MatrixQuadrantView.vue')},
 		{path: '/calendar', name: 'calendar', component: () => import('./views/CalendarView.vue')},
 		{path: '/statistics', name: 'statistics', component: () => import('./views/StatisticsView.vue')},
 		{path: '/habits/:habitId?', name: 'habits', component: () => import('./views/HabitsView.vue')},

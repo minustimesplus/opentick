@@ -29,6 +29,7 @@ export const FEATURE_TINTS: Record<Feature, string> = {
 /** Route name of each optional view and the feature that gates it. */
 const routeFeatures: Record<string, Feature> = {
 	matrix: 'matrix',
+	matrixQuadrant: 'matrix',
 	calendar: 'calendar',
 	habits: 'habit',
 	focus: 'pomo',

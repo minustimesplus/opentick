@@ -15,6 +15,7 @@ export const SYNCED_KEYS = [
 	'matrixShowDone',
 	'matrixView',
 	'matrixOrder',
+	'matrixRules',
 	'listSort',
 	'listShowCompleted',
 	'listView',
