@@ -76,22 +76,83 @@ object ViewSync {
 // ─── Typed access to the matrix settings ───────────────────────────────
 
 enum class MatrixGroup(val key: String, val label: String) {
-    PRIORITY("priority", "Priority"), LIST("list", "List"), DATE("date", "Date"), NONE("none", "None");
-    companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } ?: PRIORITY }
+    LIST("list", "List"), DATE("date", "Date"), PRIORITY("priority", "Priority"), TAG("tag", "Tag"), CREATED("created", "Created time"), NONE("none", "None");
+    /** Unknown values (a newer client) fall back to the default, list. */
+    companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } ?: LIST }
 }
 
 enum class MatrixSort(val key: String, val label: String) {
-    DATE("date", "Date"), PRIORITY("priority", "Priority"), TITLE("title", "Title"), CREATED("created", "Created time"), CUSTOM("custom", "Custom");
+    DATE("date", "Date"), PRIORITY("priority", "Priority"), TITLE("title", "Title"), CREATED("created", "Created time"),
+    MODIFIED("modified", "Modified time"), TAG("tag", "Tag"), CUSTOM("custom", "Custom");
     companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } ?: DATE }
 }
 
-data class QuadrantView(val group: MatrixGroup = MatrixGroup.PRIORITY, val sort: MatrixSort = MatrixSort.DATE)
+/** [desc] reverses [sort] (not Custom); missing in the JSON means ascending. */
+data class QuadrantView(val group: MatrixGroup = MatrixGroup.LIST, val sort: MatrixSort = MatrixSort.DATE, val desc: Boolean = false)
+
+/** The matrix's date buckets (start-of-day compare of a task's due date, or its start date). */
+enum class DateBucket(val key: String, val label: String) {
+    OVERDUE("overdue", "Overdue"), TODAY("today", "Today"), TOMORROW("tomorrow", "Tomorrow"),
+    NEXT7("next7", "Next 7 Days"), LATER("later", "Later"), NO_DATE("noDate", "No Date");
+    companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } }
+}
+
+/**
+ * Which tasks a quadrant shows (synced matrixRules, like TickTick's "Edit
+ * Rules"). A task must match every non-empty condition. [lists] and [tags] are
+ * server ids, or negated local ids until synced, like matrixLists.
+ */
+data class QuadrantRule(
+    val name: String? = null,
+    val lists: List<Long> = emptyList(),
+    val tags: List<Long> = emptyList(),
+    val dates: List<DateBucket> = emptyList(),
+    val priorities: List<Int> = emptyList(),
+) {
+    fun toJson(): JsonObject = JsonObject(buildMap {
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let { put("name", JsonPrimitive(it)) }
+        if (lists.isNotEmpty()) put("lists", JsonArray(lists.map { JsonPrimitive(it) }))
+        if (tags.isNotEmpty()) put("tags", JsonArray(tags.map { JsonPrimitive(it) }))
+        if (dates.isNotEmpty()) put("dates", JsonArray(dates.map { JsonPrimitive(it.key) }))
+        if (priorities.isNotEmpty()) put("priorities", JsonArray(priorities.map { JsonPrimitive(it) }))
+    })
+}
+
+/** The Edit Matrix presets. Quadrants without a rule use [PRIORITY]. */
+object MatrixPresets {
+    val PRIORITY: Map<Int, QuadrantRule> = mapOf(
+        1 to QuadrantRule(priorities = listOf(3)),
+        2 to QuadrantRule(priorities = listOf(2)),
+        3 to QuadrantRule(priorities = listOf(1)),
+        4 to QuadrantRule(priorities = listOf(0)),
+    )
+
+    private val URGENT = listOf(DateBucket.OVERDUE, DateBucket.TODAY, DateBucket.TOMORROW)
+    private val NOT_URGENT = listOf(DateBucket.NEXT7, DateBucket.LATER, DateBucket.NO_DATE)
+    private val IMPORTANT = listOf(3, 2)
+    private val UNIMPORTANT = listOf(1, 0)
+
+    /** Priority is importance, the date is urgency. */
+    val TIME_PRIORITY: Map<Int, QuadrantRule> = mapOf(
+        1 to QuadrantRule(dates = URGENT, priorities = IMPORTANT),
+        2 to QuadrantRule(dates = NOT_URGENT, priorities = IMPORTANT),
+        3 to QuadrantRule(dates = URGENT, priorities = UNIMPORTANT),
+        4 to QuadrantRule(dates = NOT_URGENT, priorities = UNIMPORTANT),
+    )
+}
+
+/** How a task list is split into cards (synced listGroup). */
+enum class ListGroup(val key: String, val label: String) {
+    NONE("none", "None"), LIST("list", "List"), DATE("date", "Date"), PRIORITY("priority", "Priority"), TAG("tag", "Tag");
+    companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } }
+}
 
 // ─── Per-list settings, keyed like the web app's /tasks/:list route ────
 
 /** Sort of a task list (web prefs.listSort). */
 enum class ListSort(val key: String, val label: String) {
-    DATE("date", "Date"), PRIORITY("priority", "Priority"), TITLE("title", "Title"), CREATED("created", "Created time"), CUSTOM("custom", "Custom");
+    DATE("date", "Date"), PRIORITY("priority", "Priority"), TITLE("title", "Title"), CREATED("created", "Created time"),
+    MODIFIED("modified", "Modified time"), TAG("tag", "Tag"), CUSTOM("custom", "Custom");
     companion object { fun of(s: String?) = entries.firstOrNull { it.key == s } ?: DATE }
 }
 
@@ -150,8 +211,38 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
 
     fun quadrant(q: Int): QuadrantView {
         val o = (json["matrixView"] as? JsonObject)?.get(q.toString()) as? JsonObject ?: return QuadrantView()
-        return QuadrantView(MatrixGroup.of(str(o["group"])), MatrixSort.of(str(o["sort"])))
+        return QuadrantView(MatrixGroup.of(str(o["group"])), MatrixSort.of(str(o["sort"])), str(o["desc"]) == "true")
     }
+
+    /** A quadrant's rule; quadrants without one use the Priority preset. */
+    fun matrixRule(q: Int): QuadrantRule {
+        val o = (json["matrixRules"] as? JsonObject)?.get(q.toString()) as? JsonObject
+            ?: return MatrixPresets.PRIORITY[q] ?: QuadrantRule()
+        return QuadrantRule(
+            name = str(o["name"])?.takeIf { it.isNotBlank() },
+            lists = longs(o["lists"]),
+            tags = longs(o["tags"]),
+            // Buckets only a newer client knows are left out.
+            dates = (o["dates"] as? JsonArray).orEmpty().mapNotNull { DateBucket.of(str(it)) },
+            priorities = longs(o["priorities"]).map { it.toInt() }.filter { it in 0..3 },
+        )
+    }
+
+    fun matrixRules(): Map<Int, QuadrantRule> = (1..4).associateWith { matrixRule(it) }
+
+    fun withMatrixRule(q: Int, rule: QuadrantRule): Views {
+        val rules = (json["matrixRules"] as? JsonObject).orEmpty()
+        return with("matrixRules", JsonObject(rules + (q.toString() to rule.toJson())))
+    }
+
+    fun withMatrixRules(rules: Map<Int, QuadrantRule>): Views =
+        with("matrixRules", JsonObject(rules.entries.associate { (q, r) -> q.toString() to r.toJson() }))
+
+    /**
+     * Restore defaults. An empty object rather than a removed key: removing a
+     * key isn't sent as a merge patch, and no rules means the Priority preset.
+     */
+    fun withDefaultMatrixRules(): Views = if ("matrixRules" in json) with("matrixRules", JsonObject(emptyMap())) else this
 
     fun matrixOrder(q: Int): List<Long> = longs((json["matrixOrder"] as? JsonObject)?.get(q.toString()))
 
@@ -160,6 +251,8 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
     // Per-list settings. [key] is the web route's list segment: "today", "inbox", "p12", "l3", …
 
     fun listSort(key: String): ListSort = ListSort.of(str(obj("listSort")[key]))
+    /** Null when the list was never grouped: each list then keeps its own default. */
+    fun listGroup(key: String): ListGroup? = ListGroup.of(str(obj("listGroup")[key]))
     /** Missing means shown, as on the web. */
     /** Completed tasks are hidden unless the list was set to show them, like the web app. */
     fun listShowCompleted(key: String): Boolean = str(obj("listShowCompleted")[key]) == "true"
@@ -167,6 +260,7 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
     val timelineScale: TimelineScale get() = TimelineScale.of(str(json["timelineScale"]))
 
     fun withListSort(key: String, v: ListSort) = withEntry("listSort", key, JsonPrimitive(v.key))
+    fun withListGroup(key: String, v: ListGroup) = withEntry("listGroup", key, JsonPrimitive(v.key))
     fun withListShowCompleted(key: String, on: Boolean) = withEntry("listShowCompleted", key, JsonPrimitive(on))
     fun withListLayout(key: String, v: ListLayout) = withEntry("listView", key, JsonPrimitive(v.key))
     fun withTimelineScale(v: TimelineScale) = with("timelineScale", JsonPrimitive(v.key))
@@ -206,7 +300,11 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
 
     fun withQuadrant(q: Int, v: QuadrantView): Views {
         val views = (json["matrixView"] as? JsonObject).orEmpty()
-        val entry = JsonObject(mapOf("group" to JsonPrimitive(v.group.key), "sort" to JsonPrimitive(v.sort.key)))
+        val entry = JsonObject(buildMap {
+            put("group", JsonPrimitive(v.group.key))
+            put("sort", JsonPrimitive(v.sort.key))
+            if (v.desc) put("desc", JsonPrimitive(true))
+        })
         return with("matrixView", JsonObject(views + (q.toString() to entry)))
     }
 
@@ -247,12 +345,25 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
             val fixed = orders.mapValues { (_, ids) -> JsonArray(fix(longs(ids), task).map { JsonPrimitive(it) }) }
             if (fixed != orders) v = v.with("matrixOrder", JsonObject(fixed))
         }
+        (json["matrixRules"] as? JsonObject)?.let { rules ->
+            // Only the id lists change; everything else in a rule (and fields of newer clients) stays.
+            val fixed = rules.mapValues { (_, r) ->
+                val o = r as? JsonObject ?: return@mapValues r
+                var out: Map<String, JsonElement> = o
+                for ((field, lookup) in listOf("lists" to project, "tags" to label)) {
+                    val ids = o[field] as? JsonArray ?: continue
+                    out = out + (field to JsonArray(fix(longs(ids), lookup).map { JsonPrimitive(it) }))
+                }
+                JsonObject(out)
+            }
+            if (fixed != rules) v = v.with("matrixRules", JsonObject(fixed))
+        }
         return v
     }
 
     companion object {
         /** Settings stored per list key. */
-        val LIST_KEYS = listOf("listSort", "listShowCompleted", "listView")
+        val LIST_KEYS = listOf("listSort", "listShowCompleted", "listView", "listGroup")
     }
 
     private fun str(e: JsonElement?) = (e as? JsonPrimitive)?.content

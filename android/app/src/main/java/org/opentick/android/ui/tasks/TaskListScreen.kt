@@ -105,7 +105,6 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     // Quick add from a home screen widget's +.
     val quickAdd by vm.quickAddTab.collectAsState()
     LaunchedEffect(quickAdd) { if (quickAdd == Tab.TASKS) { adding = true; vm.quickAddTab.value = null } }
-    var groupOverride by rememberSaveable { mutableStateOf<GroupMode?>(null) }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var addingSection by remember { mutableStateOf(false) }
@@ -114,7 +113,7 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     val p = LocalExtra.current
 
     val all = vm.tasksFor(sel, data)
-    val mode = groupOverride ?: vm.groupMode(sel)
+    val mode = vm.listGroup(sel, data)
     val isCompletedList = isClosedList(sel)
     val showCompleted = vm.showCompleted(sel, data)
     val sort = vm.listSort(sel, data)
@@ -169,11 +168,11 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                                 leadingIcon = { Icon(Icons.Outlined.AddBox, null) },
                                 onClick = { addingSection = true; menu = false },
                             )
-                            if (layout == ListLayout.LIST) for ((m, name) in listOf(GroupMode.LIST to "Group by List", GroupMode.DATE to "Group by Date", GroupMode.PRIORITY to "Group by Priority", GroupMode.NONE to "No Grouping")) {
+                            if (layout == ListLayout.LIST) for ((m, name) in listOf(GroupMode.LIST to "Group by List", GroupMode.DATE to "Group by Date", GroupMode.PRIORITY to "Group by Priority", GroupMode.TAG to "Group by Tag", GroupMode.NONE to "No Grouping")) {
                                 DropdownMenuItem(
                                     text = { Text(name, color = if (mode == m) Accent else p.text) },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null, tint = if (mode == m) Accent else p.textSecondary) },
-                                    onClick = { groupOverride = m; menu = false },
+                                    onClick = { vm.setListGroup(sel, m); menu = false },
                                 )
                             }
                             DropdownMenuItem(text = { Text("Sync") }, leadingIcon = { Icon(Icons.Outlined.Sync, null) }, onClick = { vm.sync(); menu = false })
@@ -256,6 +255,15 @@ private fun groupTasks(tasks: List<TaskEntity>, mode: GroupMode, d: Data, comple
     } else {
         tasks.groupBy { sectionOf(it.dueDate) }.toSortedMap().map { (s, list) ->
             Group("s${s.name}", s.title, null, null, if (s == Section.OVERDUE) Overdue else null, list)
+        }
+    }
+    GroupMode.TAG -> {
+        // One card per tag (a task with several goes under its first), untagged last.
+        val first = firstTag(d)
+        val index = d.labels.withIndex().associate { (i, l) -> l.id to i }
+        tasks.groupBy { first(it)?.id }.entries.sortedBy { (id, _) -> id?.let { index[it] } ?: Int.MAX_VALUE }.map { (id, list) ->
+            val label = id?.let { d.labelMap[it] }
+            Group(if (label == null) "tnone" else "t${label.id}", label?.title ?: "No Tags", null, null, null, list)
         }
     }
     GroupMode.PRIORITY -> tasks.groupBy { minOf(it.priority, 3) }.toSortedMap(compareByDescending { it }).map { (pr, list) ->

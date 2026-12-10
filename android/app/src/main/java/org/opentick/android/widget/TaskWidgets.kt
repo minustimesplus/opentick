@@ -61,7 +61,8 @@ import org.opentick.android.ui.calendar.itemsOn
 import org.opentick.android.ui.calendar.weekStartDay
 import org.opentick.android.ui.matrix.QUADRANT_ROWS
 import org.opentick.android.ui.matrix.Quadrant
-import org.opentick.android.ui.matrix.matrixGroups
+import org.opentick.android.ui.matrix.matrixFlat
+import org.opentick.android.ui.matrix.quadrantTitle
 import org.opentick.android.ui.theme.parseHex
 import org.opentick.android.util.formatDue
 import org.opentick.android.util.isOverdue
@@ -238,8 +239,9 @@ class MatrixWidget : TaskDataWidget() {
                 Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
                     row.forEachIndexed { j, q ->
                         if (j > 0) WidgetDivider(style, vertical = true)
-                        val tasks = matrixGroups(q, d, views, today).flatMap { it.tasks }.filter { !it.done }
-                        QuadrantBox(context, style, q, tasks, lines, GlanceModifier.defaultWeight().fillMaxHeight())
+                        // Like the Matrix tab's cards: no group headers, just the quadrant's sort.
+                        val tasks = matrixFlat(q, d, views, today).filter { !it.done }
+                        QuadrantBox(context, style, q, quadrantTitle(q, views), tasks, lines, GlanceModifier.defaultWeight().fillMaxHeight())
                     }
                 }
             }
@@ -248,9 +250,9 @@ class MatrixWidget : TaskDataWidget() {
 }
 
 @Composable
-private fun QuadrantBox(context: Context, style: WidgetStyle, q: Quadrant, tasks: List<TaskEntity>, lines: Int, modifier: GlanceModifier) {
+private fun QuadrantBox(context: Context, style: WidgetStyle, q: Quadrant, title: String, tasks: List<TaskEntity>, lines: Int, modifier: GlanceModifier) {
     Column(modifier.padding(horizontal = 6.dp, vertical = 6.dp).clickable(openTab(context, "matrix"))) {
-        Text(q.title, style = TextStyle(color = quadrantColor(q), fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        Text(title, style = TextStyle(color = quadrantColor(q), fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         Spacer(GlanceModifier.height(4.dp))
         val shown = if (tasks.size > lines) tasks.take(lines - 1) else tasks
         for (t in shown) {

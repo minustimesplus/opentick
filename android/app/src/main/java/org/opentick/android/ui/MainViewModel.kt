@@ -37,6 +37,7 @@ import org.opentick.android.ui.tasks.POSITION_STEP
 import org.opentick.android.ui.tasks.Placement
 import org.opentick.android.ui.tasks.layoutProject
 import org.opentick.android.ui.tasks.listKey
+import org.opentick.android.ui.tasks.firstTagTitle
 import org.opentick.android.ui.tasks.sortTasks
 import org.opentick.android.ui.tasks.topPosition
 import org.opentick.android.ui.tasks.withDates
@@ -61,7 +62,7 @@ enum class SmartList(val title: String, val key: String) {
 }
 
 /** How a list's tasks are split into cards. */
-enum class GroupMode { LIST, DATE, PRIORITY, NONE }
+enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 
 /** A snackbar with an action button, e.g. Undo. */
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
@@ -260,6 +261,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun listSort(sel: ListSel, d: Data = data.value): ListSort = listKey(sel, d)?.let { views.value.listSort(it) } ?: ListSort.DATE
     fun setListSort(sel: ListSel, v: ListSort) = listKey(sel, data.value)?.let { k -> updateViews { it.withListSort(k, v) } }
 
+    /** The list's synced grouping (listGroup); lists never grouped keep their default. */
+    fun listGroup(sel: ListSel, d: Data = data.value): GroupMode =
+        listKey(sel, d)?.let { views.value.listGroup(it) }?.let { GroupMode.valueOf(it.name) } ?: groupMode(sel)
+    fun setListGroup(sel: ListSel, m: GroupMode) =
+        listKey(sel, data.value)?.let { k -> updateViews { it.withListGroup(k, org.opentick.android.data.ListGroup.valueOf(m.name)) } }
+
     fun showCompleted(sel: ListSel, d: Data = data.value): Boolean = listKey(sel, d)?.let { views.value.listShowCompleted(it) } ?: false
     fun setShowCompleted(sel: ListSel, on: Boolean) = listKey(sel, data.value)?.let { k -> updateViews { it.withListShowCompleted(k, on) } }
 
@@ -274,7 +281,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun sorted(sel: ListSel, tasks: List<TaskEntity>, d: Data = data.value): List<TaskEntity> {
         val sort = listSort(sel, d)
         val positions = if (sort == ListSort.CUSTOM) layoutProject(sel, d)?.let { this.positions.value[it] } else null
-        return sortTasks(tasks, sort, sel, positions)
+        return sortTasks(tasks, sort, sel, positions, firstTagTitle(d))
     }
 
     // ─── Smart lists (web Settings > Smart List) ───────────────────────
