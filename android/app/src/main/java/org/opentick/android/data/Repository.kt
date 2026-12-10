@@ -69,13 +69,15 @@ class Repository(
         priority: Int = 0,
         labelTitles: List<String> = emptyList(),
         description: String = "",
+        /** Local id of the parent task: the new task becomes its subtask. */
+        parentId: Long? = null,
     ): Long = withContext(Dispatchers.IO) {
         val pid = projectId ?: ensureInbox().id
         val labelIds = labelTitles.map { ensureLabel(it) }
         val id = tasks.insert(
             TaskEntity(
                 projectId = pid, title = title.trim(), description = description, dueDate = dueDate,
-                priority = priority, labelIds = joinIds(labelIds), dirty = true,
+                priority = priority, labelIds = joinIds(labelIds), dirty = true, parentId = parentId,
             ),
         )
         changed()
@@ -112,6 +114,42 @@ class Repository(
     }
 
     suspend fun getTask(id: Long): TaskEntity? = withContext(Dispatchers.IO) { tasks.get(id) }
+
+    /**
+     * Moves a task under another one, or to the top level with null (web data.setParent).
+     * Refuses cycles: a task can't go under itself or one of its own subtasks.
+     */
+    suspend fun setParent(id: Long, parentId: Long?) = withContext(Dispatchers.IO) {
+        if (parentId != null) {
+            val all = tasks.all().associateBy { it.id }
+            if (org.opentick.android.ui.tasks.isAncestorOrSelf(id, parentId) { all[it]?.parentId }) return@withContext
+        }
+        updateTask(id) { it.copy(parentId = parentId) }
+    }
+
+    /** Reloads a task's assignees from the server after assigning (online only; other fields stay as they are). */
+    suspend fun refreshTask(id: Long) = withContext(Dispatchers.IO) {
+        val sid = tasks.get(id)?.serverId ?: return@withContext
+        val r = apiClient.task(sid)
+        db.withTransaction {
+            val cur = tasks.get(id) ?: return@withTransaction
+            tasks.update(cur.copy(assignees = encodeAssignees(r.assignees.orEmpty())))
+        }
+    }
+
+    /** Saved filters from the last sync (web: lists with ids below -1). Their tasks load online. */
+    private val _savedFilters = MutableStateFlow(readSavedFilters())
+    val savedFilters: StateFlow<List<SavedFilter>> = _savedFilters
+
+    private fun readSavedFilters(): List<SavedFilter> = runCatching {
+        apiClient.json.decodeFromString<List<SavedFilter>>(prefs.savedFiltersJson)
+    }.getOrDefault(emptyList())
+
+    private fun storeSavedFilters(list: List<SavedFilter>) {
+        if (list == _savedFilters.value) return
+        prefs.savedFiltersJson = apiClient.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(SavedFilter.serializer()), list)
+        _savedFilters.value = list
+    }
 
     suspend fun createProject(title: String, hexColor: String = ""): Long = withContext(Dispatchers.IO) {
         val maxPos = projects.all().maxOfOrNull { it.position } ?: 0.0
@@ -164,7 +202,7 @@ class Repository(
         val t = tasks.get(id) ?: return@withContext null
         val now = System.currentTimeMillis()
         val copy = t.copy(
-            id = 0, serverId = null, syncedLabelServerIds = "", created = now, updated = now,
+            id = 0, serverId = null, syncedLabelServerIds = "", parentServerId = null, created = now, updated = now,
             dirty = true, deleted = false, version = 0,
         )
         tasks.insert(copy).also { changed() }
@@ -239,7 +277,14 @@ class Repository(
     }
 
     private suspend fun pullProjects(defaultProjectId: Long) {
-        val remote = apiClient.projects().filter { it.id > 0 && !it.isArchived }
+        val all = apiClient.projects()
+        storeSavedFilters(
+            all.filter { it.id < -1 }.mapNotNull { f ->
+                val view = f.views.orEmpty().let { vs -> vs.firstOrNull { it.viewKind == "list" } ?: vs.firstOrNull() } ?: return@mapNotNull null
+                SavedFilter(f.id, f.title, view.id)
+            },
+        )
+        val remote = all.filter { it.id > 0 && !it.isArchived }
         val remoteIds = remote.map { it.id }.toSet()
         db.withTransaction {
             for (r in remote) {
@@ -347,7 +392,8 @@ class Repository(
 
     private suspend fun pushTasks() {
         val inbox = projects.inbox()
-        for (t in tasks.pending()) {
+        // Parents first, so a subtask made offline under a new task finds its parent's server id.
+        for (t in tasks.pending().sortedBy { if (it.parentId == null) 0 else 1 }) {
             try {
                 if (t.deleted) {
                     t.serverId?.let { ignoreNotFound { apiClient.deleteTask(it) } }
@@ -369,13 +415,33 @@ class Repository(
                 for (add in wantedLabels - had) runCatching { apiClient.addLabel(response.id, add) }
                 for (rm in had - wantedLabels) ignoreNotFound { apiClient.removeLabel(response.id, rm) }
 
+                // Subtask relation: the parent the app shows vs. the one the server had.
+                val parent = t.parentId?.let { tasks.get(it) }?.takeIf { !it.deleted }
+                val wantedParent = parent?.serverId
+                // A parent made offline that isn't on the server yet: try again next sync.
+                val parentReady = parent == null || wantedParent != null
+                var syncedParent = t.parentServerId
+                if (parentReady && wantedParent != t.parentServerId) {
+                    t.parentServerId?.let { old -> ignoreNotFound { apiClient.removeParent(response.id, old) } }
+                    syncedParent = null
+                    if (wantedParent != null) {
+                        apiClient.addSubtask(wantedParent, response.id)
+                        syncedParent = wantedParent
+                    }
+                }
+
                 db.withTransaction {
                     val cur = tasks.get(t.id) ?: return@withTransaction
                     if (cur.version == t.version) {
                         // Take the server's answer: repeating tasks come back with the next date.
-                        tasks.update(applyRemote(cur, response, project.id).copy(syncedLabelServerIds = joinIds(wantedLabels), labelIds = cur.labelIds, dirty = false))
+                        tasks.update(
+                            applyRemote(cur, response, project.id).copy(
+                                syncedLabelServerIds = joinIds(wantedLabels), labelIds = cur.labelIds,
+                                parentServerId = syncedParent, parentId = cur.parentId, dirty = !parentReady,
+                            ),
+                        )
                     } else {
-                        tasks.update(cur.copy(serverId = response.id, syncedLabelServerIds = joinIds(wantedLabels)))
+                        tasks.update(cur.copy(serverId = response.id, syncedLabelServerIds = joinIds(wantedLabels), parentServerId = syncedParent))
                     }
                 }
             } catch (e: ApiException) {
@@ -414,6 +480,14 @@ class Repository(
             for (t in tasks.all()) {
                 if (t.serverId != null && t.serverId !in seen && !t.dirty && !t.deleted) tasks.hardDelete(t.id)
             }
+            // Subtasks: point at the parent's local row, now that every task is in.
+            val all = tasks.all()
+            val localOf = all.filter { it.serverId != null }.associate { it.serverId!! to it.id }
+            for (t in all) {
+                if (t.dirty || t.deleted || t.serverId == null) continue
+                val parent = t.parentServerId?.let { localOf[it] }
+                if (parent != t.parentId) tasks.update(t.copy(parentId = parent))
+            }
         }
     }
 
@@ -432,6 +506,9 @@ class Repository(
         repeatAfter = r.repeatAfter,
         repeatMode = r.repeatMode,
         repeatRule = r.repeatRule,
+        isFavorite = r.isFavorite,
+        reminders = encodeReminders(r.reminders.orEmpty()),
+        assignees = encodeAssignees(r.assignees.orEmpty()),
         parentServerId = r.relatedTasks?.get("parenttask")?.firstOrNull()?.id ?: local.parentServerId.takeIf { r.relatedTasks == null },
         created = parseServerDate(r.created) ?: local.created,
         updated = parseServerDate(r.updated) ?: local.updated,

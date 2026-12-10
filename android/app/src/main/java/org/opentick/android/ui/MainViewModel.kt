@@ -53,12 +53,14 @@ sealed interface ListSel {
     data class Smart(val kind: SmartList) : ListSel
     data class Project(val id: Long) : ListSel
     data class Label(val id: Long) : ListSel
+    /** A saved filter, by its pseudo list id (below -1, as on the server). */
+    data class Filter(val id: Long) : ListSel
 }
 
 /** [key] is the list's segment in the web app's /tasks/:list route, which keys its synced settings. */
 enum class SmartList(val title: String, val key: String) {
     TODAY("Today", "today"), TOMORROW("Tomorrow", "tomorrow"), NEXT7("Next 7 Days", "week"), INBOX("Inbox", "inbox"),
-    ALL("All", "all"), COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
+    ALL("All", "all"), ASSIGNED("Assigned to Me", "assigned"), COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
 }
 
 /** How a list's tasks are split into cards. */
@@ -173,24 +175,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         is ListSel.Smart -> sel.kind.title
         is ListSel.Project -> d.projectMap[sel.id]?.title ?: "List"
         is ListSel.Label -> d.labelMap[sel.id]?.let { "#" + it.title } ?: "Tag"
+        is ListSel.Filter -> extras.savedFilters.value.firstOrNull { it.projectId == sel.id }?.title ?: "Filter"
     }
 
     fun groupMode(sel: ListSel): GroupMode = when (sel) {
         is ListSel.Smart -> when (sel.kind) {
-            SmartList.TODAY, SmartList.TOMORROW, SmartList.ALL -> GroupMode.LIST
+            SmartList.TODAY, SmartList.TOMORROW, SmartList.ALL, SmartList.ASSIGNED -> GroupMode.LIST
             SmartList.NEXT7, SmartList.COMPLETED, SmartList.WONT_DO -> GroupMode.DATE
             SmartList.INBOX -> GroupMode.NONE
         }
         is ListSel.Project -> if (data.value.children.containsKey(sel.id)) GroupMode.LIST else GroupMode.NONE
-        is ListSel.Label -> GroupMode.LIST
+        is ListSel.Label, is ListSel.Filter -> GroupMode.LIST
     }
 
     /** Tasks that belong to a list, including completed ones. */
-    fun tasksFor(sel: ListSel, d: Data): List<TaskEntity> = org.opentick.android.ui.tasks.tasksFor(sel, d)
+    fun tasksFor(sel: ListSel, d: Data): List<TaskEntity> = org.opentick.android.ui.tasks.tasksFor(sel, d, prefs.username, extras.filterIds(sel))
 
     fun counts(d: Data): Map<Any, Int> {
         val m = HashMap<Any, Int>()
-        for (k in listOf(SmartList.TODAY, SmartList.TOMORROW, SmartList.NEXT7, SmartList.INBOX, SmartList.ALL)) {
+        for (k in listOf(SmartList.TODAY, SmartList.TOMORROW, SmartList.NEXT7, SmartList.INBOX, SmartList.ALL, SmartList.ASSIGNED)) {
             m[k] = tasksFor(ListSel.Smart(k), d).count { !it.done }
         }
         for (task in d.open) {
@@ -210,6 +213,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         is ListSel.Project -> Triple(sel.id, null, null)
         is ListSel.Label -> Triple(null, null, sel.id)
+        is ListSel.Filter -> Triple(null, null, null)
     }
 
     /** Creates a task from quick-add text. Explicit picks win over parsed tokens. */
@@ -308,6 +312,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "next7" -> (counts[SmartList.NEXT7] ?: 0) > 0
             "inbox" -> (counts[SmartList.INBOX] ?: 0) > 0
             "all" -> (counts[SmartList.ALL] ?: 0) > 0
+            "assigned" -> (counts[SmartList.ASSIGNED] ?: 0) > 0
             "tags" -> d.labels.isNotEmpty()
             "completed" -> d.tasks.any { it.done && !it.wontDo }
             "wontDo" -> d.tasks.any { it.done && it.wontDo }
@@ -321,6 +326,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Per list (local id): task server id → position. Loaded when a list is sorted by Custom. */
     val positions = MutableStateFlow<Map<Long, Map<Long, Double>>>(emptyMap())
+
+    /** Reordering, saved filters, comments, attachments and assignees (server side). */
+    val extras by lazy { org.opentick.android.ui.tasks.TaskExtras(ot.api, repo, prefs, viewModelScope, positions, message) }
 
     fun loadPositions(projectId: Long) {
         if (prefs.mode.value != AccountMode.SERVER) return

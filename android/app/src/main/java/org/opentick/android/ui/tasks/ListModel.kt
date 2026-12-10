@@ -2,6 +2,7 @@ package org.opentick.android.ui.tasks
 
 import org.opentick.android.data.ListSort
 import org.opentick.android.data.TaskEntity
+import org.opentick.android.data.parseAssignees
 import org.opentick.android.data.viewKey
 import org.opentick.android.ui.Data
 import org.opentick.android.ui.ListSel
@@ -22,17 +23,22 @@ fun listKey(sel: ListSel, d: Data): String? = when (sel) {
     is ListSel.Smart -> sel.kind.key
     is ListSel.Project -> d.projectMap[sel.id]?.let { if (it.isInbox) "inbox" else "p${it.viewKey()}" }
     is ListSel.Label -> d.labelMap[sel.id]?.let { "l${it.viewKey()}" }
+    is ListSel.Filter -> "f${-sel.id}"
 }
 
 /** The list whose kanban and timeline layouts apply, like the web: lists and the inbox, not smart lists or tags. */
 fun layoutProject(sel: ListSel, d: Data): Long? = when (sel) {
     is ListSel.Project -> sel.id
     is ListSel.Smart -> if (sel.kind == SmartList.INBOX) d.inbox?.id else null
-    is ListSel.Label -> null
+    is ListSel.Label, is ListSel.Filter -> null
 }
 
-/** Tasks that belong to a list, including completed ones. */
-fun tasksFor(sel: ListSel, d: Data): List<TaskEntity> {
+/**
+ * Tasks that belong to a list, including completed ones. [me] is the signed
+ * in username (Assigned to Me); [filterIds] the server ids a saved filter
+ * matched (null while they load).
+ */
+fun tasksFor(sel: ListSel, d: Data, me: String = "", filterIds: Set<Long>? = null): List<TaskEntity> {
     val now = System.currentTimeMillis()
     val t = today()
     fun dayDiff(task: TaskEntity) = task.dueDate?.let { ChronoUnit.DAYS.between(t, it.toLocalDate()) }
@@ -50,6 +56,7 @@ fun tasksFor(sel: ListSel, d: Data): List<TaskEntity> {
             }
             SmartList.INBOX -> d.tasks.filter { it.projectId == d.inbox?.id }
             SmartList.ALL -> d.tasks
+            SmartList.ASSIGNED -> if (me.isBlank()) emptyList() else d.tasks.filter { t -> t.assignees.isNotBlank() && parseAssignees(t.assignees).any { it.username == me } }
             SmartList.COMPLETED -> d.tasks.filter { it.done && !it.wontDo }.sortedByDescending { it.doneAt ?: 0 }
             SmartList.WONT_DO -> d.tasks.filter { it.done && it.wontDo }.sortedByDescending { it.doneAt ?: 0 }
         }
@@ -59,6 +66,7 @@ fun tasksFor(sel: ListSel, d: Data): List<TaskEntity> {
             d.tasks.filter { it.projectId in ids }
         }
         is ListSel.Label -> d.tasks.filter { sel.id in it.labelIdList }
+        is ListSel.Filter -> if (filterIds == null) emptyList() else d.tasks.filter { it.serverId in filterIds }
     }
 }
 
