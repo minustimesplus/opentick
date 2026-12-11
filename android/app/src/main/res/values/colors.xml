@@ -1,4 +1,5 @@
 <resources>
     <color name="bg">#FFFFFF</color>
     <color name="accent">#4772FA</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>

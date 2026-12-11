@@ -10,6 +10,7 @@ import {type AuthInfo, getAuthInfo, loadClerk, SSO_CALLBACK_PATH} from '@/lib/cl
 import {takeOAuthReturn} from '@/lib/oauthReturn'
 import {finishOnboarding, requestOnboarding} from '@/lib/onboarding'
 import {CalendarDays, Check, Download, ShieldCheck} from 'lucide-vue-next'
+import AppLogo from '@/components/AppLogo.vue'
 
 type SignInResource = NonNullable<Clerk['client']>['signIn']
 
@@ -386,7 +387,7 @@ onMounted(async () => {
 	<div class="login" :class="{'signup-page': showPitch}">
 		<header class="top">
 			<div class="brand">
-				<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4772FA" /><path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>
+				<AppLogo :size="30" />
 				<span class="wordmark">OpenTick</span>
 			</div>
 			<div v-if="canSignUp && step === 'form' && !desktopBlocked" class="top-switch">
