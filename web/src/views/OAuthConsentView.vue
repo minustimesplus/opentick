@@ -5,6 +5,7 @@ import {api} from '@/api/client'
 import {t, type MessageKey} from '@/lib/i18n'
 import {ANDROID_CLIENT_ID, ANDROID_REDIRECT_URI, DESKTOP_CLIENT_ID, takeOAuthReturn} from '@/lib/oauthReturn'
 import {isLoopbackRedirect, redirectRegistered} from '@/lib/oauthRedirect'
+import AppLogo from '@/components/AppLogo.vue'
 
 // The OAuth authorization endpoint for clients registered via dynamic client
 // registration, e.g. Claude connecting to the MCP server, and for the desktop
@@ -123,7 +124,7 @@ function deny() {
 	<div class="consent">
 		<header class="top">
 			<div class="brand">
-				<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4772FA" /><path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>
+				<AppLogo :size="30" />
 				<span class="wordmark">OpenTick</span>
 			</div>
 		</header>
