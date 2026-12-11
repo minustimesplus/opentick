@@ -71,6 +71,51 @@ data class ApiProject(
     @SerialName("is_archived") val isArchived: Boolean = false,
     @SerialName("is_favorite") val isFavorite: Boolean = false,
     @SerialName("parent_project_id") val parentProjectId: Long = 0,
+    /** Saved filters come as lists with ids below -1; their views list their tasks. */
+    val views: List<ApiProjectView>? = null,
+)
+
+/** A saved filter, shown in the drawer like on the web. [projectId] is its pseudo list id (below -1). */
+@Serializable
+data class SavedFilter(val projectId: Long, val title: String, val viewId: Long)
+
+/** A task reminder: absolute ([reminder]) or relative to one of the task's dates, in seconds. */
+@Serializable
+data class ApiReminder(
+    val reminder: String? = null,
+    @SerialName("relative_period") val relativePeriod: Long = 0,
+    @SerialName("relative_to") val relativeTo: String = "",
+)
+
+/** A user as embedded in tasks (assignees, comment authors). */
+@Serializable
+data class ApiAssignee(
+    val id: Long = 0,
+    val username: String = "",
+    val name: String = "",
+) {
+    val display: String get() = name.ifBlank { username }
+}
+
+@Serializable
+data class ApiComment(
+    val id: Long = 0,
+    val comment: String = "",
+    val author: ApiAssignee? = null,
+    val created: String? = null,
+    val updated: String? = null,
+)
+
+@Serializable
+data class ApiFile(val id: Long = 0, val name: String = "", val mime: String = "", val size: Long = 0)
+
+@Serializable
+data class ApiAttachment(
+    val id: Long = 0,
+    @SerialName("task_id") val taskId: Long = 0,
+    val file: ApiFile? = null,
+    @SerialName("created_by") val createdBy: ApiAssignee? = null,
+    val created: String? = null,
 )
 
 @Serializable
@@ -119,6 +164,10 @@ data class ApiTask(
     @SerialName("repeat_mode") val repeatMode: Int = 0,
     @SerialName("repeat_rule") val repeatRule: String = "",
     @SerialName("related_tasks") val relatedTasks: Map<String, List<ApiRelated>?>? = null,
+    @SerialName("is_favorite") val isFavorite: Boolean = false,
+    val reminders: List<ApiReminder>? = null,
+    val assignees: List<ApiAssignee>? = null,
+    val attachments: List<ApiAttachment>? = null,
     /** Position in the view it was fetched through; 0 elsewhere. */
     val position: Double = 0.0,
     val created: String? = null,
@@ -401,6 +450,9 @@ class Api(private val prefs: Prefs) {
 
     fun projects(): List<ApiProject> = getAll("/projects", "is_archived=false")
 
+    /** One task with everything embedded (attachments, assignees, relations). */
+    fun task(id: Long): ApiTask = json.decodeFromString(send("GET", "/tasks/$id?format=markdown", null, false))
+
     fun labels(): List<ApiLabel> = getAll("/labels")
 
     fun tasks(filter: String, maxPages: Int = 50): List<ApiTask> =
@@ -445,6 +497,58 @@ class Api(private val prefs: Prefs) {
     fun removeLabel(taskId: Long, labelId: Long) {
         send("DELETE", "/tasks/$taskId/labels/$labelId", null, false)
     }
+
+    // ─── Subtasks, assignees, comments, attachments, saved filters ─────
+
+    /** Makes [child] a subtask of [parent]. */
+    fun addSubtask(parent: Long, child: Long) {
+        send("POST", "/tasks/$parent/relations", buildJsonObject { put("other_task_id", child); put("relation_kind", "subtask") }, false)
+    }
+
+    /** Takes [child] out of [parent] (deletes the parenttask relation, the server drops both sides). */
+    fun removeParent(child: Long, parent: Long) {
+        send("DELETE", "/tasks/$child/relations/parenttask/$parent", null, false)
+    }
+
+    fun assign(taskId: Long, userId: Long) {
+        send("POST", "/tasks/$taskId/assignees", buildJsonObject { put("user_id", userId) }, false)
+    }
+
+    fun unassign(taskId: Long, userId: Long) {
+        send("DELETE", "/tasks/$taskId/assignees/$userId", null, false)
+    }
+
+    /** People who can see a list, for assigning. */
+    fun projectUsers(projectId: Long): List<ApiAssignee> = getAll("/projects/$projectId/users/search", maxPages = 5)
+
+    fun comments(taskId: Long): List<ApiComment> = getAll("/tasks/$taskId/comments", "format=markdown", maxPages = 10)
+
+    fun addComment(taskId: Long, text: String): ApiComment = json.decodeFromString(
+        send("POST", "/tasks/$taskId/comments?format=markdown", buildJsonObject { put("comment", text) }, false),
+    )
+
+    fun deleteComment(taskId: Long, commentId: Long) {
+        send("DELETE", "/tasks/$taskId/comments/$commentId", null, false)
+    }
+
+    fun attachments(taskId: Long): List<ApiAttachment> = getAll("/tasks/$taskId/attachments", maxPages = 5)
+
+    /** An attachment's bytes. */
+    fun attachment(taskId: Long, attachmentId: Long): ByteArray = sendRaw("GET", "/tasks/$taskId/attachments/$attachmentId", null)
+
+    fun uploadAttachment(taskId: Long, name: String, bytes: ByteArray, mime: String) {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("files", name, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        sendRaw("POST", "/tasks/$taskId/attachments", body)
+    }
+
+    fun deleteAttachment(taskId: Long, attachmentId: Long) {
+        send("DELETE", "/tasks/$taskId/attachments/$attachmentId", null, false)
+    }
+
+    /** The open tasks a saved filter matches, through its list view (web loadSavedFilterTasks). */
+    fun savedFilterTasks(f: SavedFilter): List<ApiTask> = getAll("/projects/${f.projectId}/views/${f.viewId}/tasks", maxPages = 5)
 
     /** Deleted tasks the server keeps for a while (online only). */
     fun trash(): List<ApiTask> = getAll("/tasks/trash", "format=markdown", maxPages = 10)
@@ -671,4 +775,37 @@ fun TaskEntity.toApiFields(projectServerId: Long): JsonObject = buildJsonObject 
     put("end_date", formatServerDate(endDate))
     put("priority", priority)
     put("project_id", projectServerId)
+    // Repeat is edited in the date sheet (web RepeatEditor): an RRULE, or the legacy interval.
+    put("repeat_after", repeatAfter)
+    put("repeat_mode", repeatMode)
+    put("repeat_rule", repeatRule)
+    // Unknown on rows from before the app synced them: leave the server's value alone.
+    isFavorite?.let { put("is_favorite", it) }
+    reminders?.let { put("reminders", reminderArray(it)) }
 }
+
+/** Reminders to send: relative ones without their computed time, so the server recomputes it from the dates. */
+private fun reminderArray(stored: String): JsonElement = kotlinx.serialization.json.JsonArray(
+    parseReminders(stored).map { r ->
+        buildJsonObject {
+            if (r.relativeTo.isNotBlank()) {
+                put("relative_to", r.relativeTo)
+                put("relative_period", r.relativePeriod)
+            } else {
+                put("reminder", r.reminder)
+            }
+        }
+    },
+)
+
+private val reminderJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+fun parseReminders(stored: String?): List<ApiReminder> =
+    if (stored.isNullOrBlank()) emptyList() else runCatching { reminderJson.decodeFromString<List<ApiReminder>>(stored) }.getOrDefault(emptyList())
+
+fun encodeReminders(list: List<ApiReminder>): String = reminderJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(ApiReminder.serializer()), list)
+
+fun parseAssignees(stored: String): List<ApiAssignee> =
+    if (stored.isBlank()) emptyList() else runCatching { reminderJson.decodeFromString<List<ApiAssignee>>(stored) }.getOrDefault(emptyList())
+
+fun encodeAssignees(list: List<ApiAssignee>): String = reminderJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(ApiAssignee.serializer()), list)

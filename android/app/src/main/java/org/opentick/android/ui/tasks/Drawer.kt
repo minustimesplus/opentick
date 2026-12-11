@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AllInbox
+import androidx.compose.material.icons.outlined.AssignmentInd
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
@@ -92,6 +94,7 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
     val views by vm.views.collectAsState()
     val legacy by vm.prefs.smartLists.collectAsState()
     val trashFull by vm.trashNonEmpty.collectAsState()
+    val filters by vm.extras.savedFilters.collectAsState()
     val p = LocalExtra.current
     val counts = vm.counts(data)
     val smart = remember(views, legacy, data, counts, trashFull) { vm.visibleSmartLists(data, counts, trashFull) }
@@ -145,6 +148,9 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 if ("all" in smart) item {
                     DrawerItem({ Icon(Icons.Outlined.AllInbox, null, tint = Accent, modifier = Modifier.size(23.dp)) }, "All", counts[SmartList.ALL], sel == ListSel.Smart(SmartList.ALL)) { pick(ListSel.Smart(SmartList.ALL)) }
                 }
+                if ("assigned" in smart) item {
+                    DrawerItem({ Icon(Icons.Outlined.AssignmentInd, null, tint = Accent, modifier = Modifier.size(23.dp)) }, "Assigned to Me", counts[SmartList.ASSIGNED], sel == ListSel.Smart(SmartList.ASSIGNED)) { pick(ListSel.Smart(SmartList.ASSIGNED)) }
+                }
                 if ("tags" in smart) {
                     item {
                         DrawerItem(
@@ -183,6 +189,16 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                         if (open) items(kids, key = { "p${it.id}" }) { kid -> ProjectItem(kid, counts, sel, true, menuFor, { menuFor = it }, { editing = it }, vm, ::pick) }
                     } else {
                         item(key = "p${proj.id}") { ProjectItem(proj, counts, sel, false, menuFor, { menuFor = it }, { editing = it }, vm, ::pick) }
+                    }
+                }
+                // Saved filters (made on the web); the server evaluates them, so they need a connection.
+                if (filters.isNotEmpty()) {
+                    item { DrawerDivider() }
+                    items(filters, key = { "f${it.projectId}" }) { f ->
+                        DrawerItem(
+                            { Icon(Icons.Outlined.FilterAlt, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) },
+                            f.title, null, sel == ListSel.Filter(f.projectId),
+                        ) { pick(ListSel.Filter(f.projectId)) }
                     }
                 }
                 if ("completed" in smart || "wontDo" in smart || "trash" in smart) item { DrawerDivider() }

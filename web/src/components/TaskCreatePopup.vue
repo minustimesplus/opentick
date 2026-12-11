@@ -23,15 +23,21 @@ const props = withDefaults(defineProps<{
 	placement?: 'bottom-start' | 'bottom-end' | 'right-start' | 'left-start' | 'top-start'
 	priority?: Level
 	projectId?: number
-}>(), {placement: 'right-start', priority: 0, projectId: undefined})
+	/** Date fields (and priority or list) a new task starts with, e.g. from a matrix quadrant's rules. */
+	defaults?: TaskPatch
+	/** A tag a new task gets. */
+	labelTitle?: string
+}>(), {placement: 'right-start', priority: 0, projectId: undefined, defaults: undefined, labelTitle: undefined})
 const emit = defineEmits<{close: [], created: [number]}>()
 
 const data = useData()
 const title = ref('')
 const description = ref('')
-const priority = ref<Level>(props.priority)
-const projectId = ref(props.projectId || data.defaultListId)
-const datePatch = ref<TaskPatch | null>(null)
+const priority = ref<Level>((props.defaults?.priority as Level | undefined) ?? props.priority)
+const projectId = ref(props.defaults?.project_id || props.projectId || data.defaultListId)
+const datePatch = ref<TaskPatch | null>(props.defaults && 'due_date' in props.defaults && props.defaults.due_date
+	? {due_date: props.defaults.due_date, start_date: props.defaults.start_date ?? null, end_date: props.defaults.end_date ?? null}
+	: null)
 const pop = ref<'date' | 'prio' | 'list' | null>(null)
 const dateEl = ref<HTMLElement | null>(null)
 const prioEl = ref<HTMLElement | null>(null)
@@ -72,7 +78,8 @@ async function save() {
 	const list = name ? data.realProjects.find(p => splitEmoji(p.title).name.toLowerCase().startsWith(name)) : null
 	if (list) body.project_id = list.id
 	emit('close')
-	const created = await data.createTask(body, parsed.labels)
+	const labels = props.labelTitle && !parsed.labels.includes(props.labelTitle) ? [...parsed.labels, props.labelTitle] : parsed.labels
+	const created = await data.createTask(body, labels)
 	if (created) emit('created', created.id)
 }
 

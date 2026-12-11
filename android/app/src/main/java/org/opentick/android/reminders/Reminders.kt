@@ -21,7 +21,6 @@ import org.opentick.android.R
 import org.opentick.android.data.Prefs
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.data.TaskEntity
-import org.opentick.android.util.isAllDay
 
 /**
  * Local notifications at a task's due time. They are scheduled on the device,
@@ -39,9 +38,10 @@ class Reminders(private val context: Context, private val prefs: Prefs) {
         val now = System.currentTimeMillis()
         val horizon = now + 14L * 24 * 3600 * 1000
         val wanted = if (!prefs.remindersEnabled) emptyMap() else tasks
-            .filter { !it.done && !it.deleted && it.dueDate != null }
+            .filter { !it.done && !it.deleted }
             .mapNotNull { t ->
-                val at = if (isAllDay(t.dueDate!!)) t.dueDate - (23 * 60 + 59 - 9 * 60) * 60_000L else t.dueDate
+                // The task's next reminder (or its due time when it has none); one alarm per task.
+                val at = org.opentick.android.util.notificationTimes(t).firstOrNull { it > now } ?: return@mapNotNull null
                 if (at in (now + 1)..horizon) t to at else null
             }
             // Android caps alarms per app; the nearest ones matter.
@@ -109,7 +109,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     .setSmallIcon(R.drawable.ic_notification)
                     .setColor(0xFF4772FA.toInt())
                     .setContentTitle(task.title)
-                    .setContentText(org.opentick.android.util.formatDue(task.dueDate!!))
+                    .setContentText(task.dueDate?.let { org.opentick.android.util.formatDue(it) } ?: "Reminder")
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)

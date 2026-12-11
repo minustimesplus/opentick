@@ -105,7 +105,6 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     // Quick add from a home screen widget's +.
     val quickAdd by vm.quickAddTab.collectAsState()
     LaunchedEffect(quickAdd) { if (quickAdd == Tab.TASKS) { adding = true; vm.quickAddTab.value = null } }
-    var groupOverride by rememberSaveable { mutableStateOf<GroupMode?>(null) }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var addingSection by remember { mutableStateOf(false) }
@@ -114,7 +113,7 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     val p = LocalExtra.current
 
     val all = vm.tasksFor(sel, data)
-    val mode = groupOverride ?: vm.groupMode(sel)
+    val mode = vm.listGroup(sel, data)
     val isCompletedList = isClosedList(sel)
     val showCompleted = vm.showCompleted(sel, data)
     val sort = vm.listSort(sel, data)
@@ -123,6 +122,11 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     LaunchedEffect(listProject, sort, sync is SyncState.Idle) {
         if (sort == ListSort.CUSTOM && listProject != null) vm.loadPositions(listProject)
     }
+    // Saved filters are evaluated by the server; load their tasks when opened and after a sync.
+    val filterState = vm.extras.filterTasks.collectAsState().value[(sel as? ListSel.Filter)?.id]
+    LaunchedEffect(sel, sync is SyncState.Idle) { (sel as? ListSel.Filter)?.let { vm.extras.loadFilter(it.id) } }
+    // Long press and drag reorders a list's tasks, like on the web (not in folders: their tasks live in several lists).
+    val reorderProject = listProject?.takeIf { layout == ListLayout.LIST && !isCompletedList && !data.children.containsKey(it) }
 
     fun delete(t: TaskEntity) {
         vm.delete(t)
@@ -169,11 +173,11 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                                 leadingIcon = { Icon(Icons.Outlined.AddBox, null) },
                                 onClick = { addingSection = true; menu = false },
                             )
-                            if (layout == ListLayout.LIST) for ((m, name) in listOf(GroupMode.LIST to "Group by List", GroupMode.DATE to "Group by Date", GroupMode.PRIORITY to "Group by Priority", GroupMode.NONE to "No Grouping")) {
+                            if (layout == ListLayout.LIST) for ((m, name) in listOf(GroupMode.LIST to "Group by List", GroupMode.DATE to "Group by Date", GroupMode.PRIORITY to "Group by Priority", GroupMode.TAG to "Group by Tag", GroupMode.NONE to "No Grouping")) {
                                 DropdownMenuItem(
                                     text = { Text(name, color = if (mode == m) Accent else p.text) },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null, tint = if (mode == m) Accent else p.textSecondary) },
-                                    onClick = { groupOverride = m; menu = false },
+                                    onClick = { vm.setListGroup(sel, m); menu = false },
                                 )
                             }
                             DropdownMenuItem(text = { Text("Sync") }, leadingIcon = { Icon(Icons.Outlined.Sync, null) }, onClick = { vm.sync(); menu = false })
@@ -188,16 +192,30 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                     KanbanBoard(vm, listProject, data, showCompleted, addingSection, onSectionDialogDone = { addingSection = false })
                 } else if (layout == ListLayout.TIMELINE) {
                     TimelineView(vm, data, if (showCompleted) all else open)
+                } else if (filterState is TaskExtras.FilterTasks.Failed && all.isEmpty()) {
+                    EmptyState("Couldn't load this filter", filterState.message)
+                } else if (filterState is TaskExtras.FilterTasks.Loading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
                 } else if (all.isEmpty() || (open.isEmpty() && !showCompleted && !isCompletedList)) {
                     EmptyState("No tasks", "Tap + to add one. Try \"Call mom tomorrow 5pm #family !high\".")
                 } else {
                     val groups = if (isCompletedList) groupTasks(done, GroupMode.DATE, data, completed = true) else groupTasks(vm.sorted(sel, open, data), mode, data)
+                    // Pinned tasks first, in a card of their own (web TasksView sections).
+                    val cards = if (isCompletedList) groups else withPinned(groups)
+                    val drop = reorderProject?.let { pid ->
+                        RowDrop { dragged, target, zone ->
+                            vm.extras.drop(
+                                pid, data.projectMap[pid]?.serverId, vm.sorted(sel, open, data), dragged, target, zone,
+                                custom = sort == ListSort.CUSTOM, toCustom = { vm.setListSort(sel, ListSort.CUSTOM) },
+                            )
+                        }
+                    }
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 110.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        for (g in groups) taskCard(g, collapsed, vm, data, sel, ::delete)
+                        for (g in cards) taskCard(g, collapsed, vm, data, sel, ::delete, drop = drop)
                         if (!isCompletedList && showCompleted && done.isNotEmpty()) {
                             taskCard(Group("done", "Completed", null, null, null, done), collapsed, vm, data, sel, ::delete, defaultCollapsed = true)
                         }
@@ -258,9 +276,26 @@ private fun groupTasks(tasks: List<TaskEntity>, mode: GroupMode, d: Data, comple
             Group("s${s.name}", s.title, null, null, if (s == Section.OVERDUE) Overdue else null, list)
         }
     }
+    GroupMode.TAG -> {
+        // One card per tag (a task with several goes under its first), untagged last.
+        val first = firstTag(d)
+        val index = d.labels.withIndex().associate { (i, l) -> l.id to i }
+        tasks.groupBy { first(it)?.id }.entries.sortedBy { (id, _) -> id?.let { index[it] } ?: Int.MAX_VALUE }.map { (id, list) ->
+            val label = id?.let { d.labelMap[it] }
+            Group(if (label == null) "tnone" else "t${label.id}", label?.title ?: "No Tags", null, null, null, list)
+        }
+    }
     GroupMode.PRIORITY -> tasks.groupBy { minOf(it.priority, 3) }.toSortedMap(compareByDescending { it }).map { (pr, list) ->
         Group("pr$pr", listOf("No Priority", "Low", "Medium", "High")[pr], null, null, null, list)
     }
+}
+
+/** Moves pinned tasks out of the cards into a Pinned card on top; cards left empty go. */
+private fun withPinned(groups: List<Group>): List<Group> {
+    val pinned = groups.flatMap { splitPinned(it.tasks).first }
+    if (pinned.isEmpty()) return groups
+    val rest = groups.map { it.copy(tasks = splitPinned(it.tasks).second) }.filter { it.tasks.isNotEmpty() }
+    return listOf(Group("pinned", "Pinned", null, null, null, pinned)) + rest
 }
 
 private fun LazyListScope.taskCard(
@@ -271,6 +306,7 @@ private fun LazyListScope.taskCard(
     sel: ListSel,
     onDelete: (TaskEntity) -> Unit,
     defaultCollapsed: Boolean = false,
+    drop: RowDrop? = null,
 ) {
     item(key = "card-${g.key}") {
         val p = LocalExtra.current
@@ -296,20 +332,13 @@ private fun LazyListScope.taskCard(
             if (!isCollapsed) {
                 Box {
                     Column(Modifier.padding(bottom = 6.dp)) {
-                        for (t in g.tasks) {
-                            androidx.compose.runtime.key(t.id) {
-                                TaskRow(
-                                    task = t,
-                                    project = data.projectMap[t.projectId],
-                                    labels = t.labelIdList.mapNotNull { data.labelMap[it] },
-                                    showProject = sel !is ListSel.Project && g.key.startsWith("p").not(),
-                                    onToggle = { vm.toggleDone(t) },
-                                    onClick = { vm.openTaskId.value = t.id },
-                                    onDelete = { onDelete(t) },
-                                    onLongClick = { vm.actionsTaskId.value = t.id },
-                                )
-                            }
-                        }
+                        // Subtasks nest under their parent; long press and drag reorders.
+                        TaskRows(
+                            g.tasks, vm, data,
+                            showProject = sel !is ListSel.Project && (g.key.startsWith("p").not() || g.key == "pinned"),
+                            onDelete = onDelete,
+                            onDrop = drop,
+                        )
                     }
                     // The list's color runs down the left edge of its card.
                     if (g.color != null) Box(Modifier.matchParentSize().padding(end = 0.dp)) {

@@ -205,4 +205,42 @@ class SyncTest {
         assertFalse(repo.sync())
         assertTrue(repo.authExpired.value)
     }
+
+    @Test
+    fun subtasksPinsAndRemindersSync() = runBlocking {
+        // A parent and its subtask made offline go up together; the relation follows the new server ids.
+        prefs.setMode(AccountMode.LOCAL)
+        val parent = repo.createTask("Plan trip", null)
+        val child = repo.createTask("Book hotel", null, parentId = parent)
+        signIn()
+        assertTrue(repo.sync())
+        val parentSid = db.tasks().get(parent)!!.serverId!!
+        val childSid = db.tasks().get(child)!!.serverId!!
+        assertEquals(parentSid, api.task(childSid).relatedTasks?.get("parenttask")?.firstOrNull()?.id)
+        assertEquals(parentSid, db.tasks().get(child)!!.parentServerId)
+        assertEquals(0, repo.pendingCount.first())
+
+        // Pin, reminder and repeat go up; moving the subtask to the top level drops the relation.
+        repo.updateTask(child) {
+            it.copy(
+                isFavorite = true, dueDate = allDayMillis(today().plusDays(2)), repeatRule = "FREQ=WEEKLY",
+                reminders = org.opentick.android.data.encodeReminders(listOf(org.opentick.android.data.ApiReminder(relativePeriod = -86400, relativeTo = "due_date"))),
+            )
+        }
+        repo.setParent(child, null)
+        assertTrue(repo.sync())
+        val r = api.task(childSid)
+        assertTrue(r.isFavorite)
+        assertEquals("FREQ=WEEKLY", r.repeatRule)
+        assertEquals(-86400L, r.reminders!!.single().relativePeriod)
+        assertTrue(r.relatedTasks?.get("parenttask").isNullOrEmpty())
+
+        // A relation made on the web comes down as the local parent.
+        api.addSubtask(childSid, parentSid)
+        assertTrue(repo.sync())
+        assertEquals(child, db.tasks().get(parent)!!.parentId)
+        // And a cycle is refused locally.
+        repo.setParent(child, parent)
+        assertEquals(null, db.tasks().get(child)!!.parentId)
+    }
 }
