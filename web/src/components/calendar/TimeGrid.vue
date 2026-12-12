@@ -8,7 +8,7 @@ import type {Task} from '@/api/types'
 import {useData} from '@/stores/data'
 import {
 	addMinutes, altDayLabel, dateKey, fmtHourLabel, fmtTime, fmtWeekdayShort, isSameDay, minutesOfDay, schedulePatch, startOfDay,
-	weekNumber, withMinutes, type Schedule,
+	startOfWeek, weekNumber, withMinutes, type Schedule,
 } from '@/lib/dates'
 import {projectColor} from '@/lib/tasks'
 import {openTaskDrawer, openTaskMenu} from '@/lib/ui'
@@ -26,11 +26,13 @@ const props = withDefaults(defineProps<{
 	after?: Date[]
 	tasks: Task[]
 	events?: CalEvent[]
-}>(), {before: () => [], after: () => [], events: () => []})
+	/** Sideways scrolling locks onto the first day of a week when it ends close to one. */
+	weekPull?: boolean
+}>(), {before: () => [], after: () => [], events: () => [], weekPull: false})
 const emit = defineEmits<{
 	openEvent: [CalEvent, MouseEvent]
-	/** Scrolled a whole page sideways: the parent should move `days` by one page in this direction. */
-	page: [1 | -1]
+	/** Scrolled whole columns sideways: the parent should move `days` by this many days (negative: earlier). */
+	shift: [number]
 }>()
 const data = useData()
 
@@ -243,25 +245,35 @@ function pos(e: PointerEvent | DragEvent) {
 }
 
 // ---- sideways scrolling ----
-// Trackpad swipes and shift+wheel slide the columns with the fingers, using
-// the neighbouring pages rendered off screen. Passing a whole page commits it
-// (the parent moves `days`), and once the gesture ends the grid eases to the
-// nearest page, leaning toward the direction it was scrolled in. The offset is
-// written straight to a CSS variable so scrolling never re-renders the grid.
+// Trackpad swipes and shift+wheel slide the columns with the fingers, a day at
+// a time rather than a page, so the end of one week and the start of the next
+// can be on screen together. The neighbouring pages are rendered off screen;
+// every whole column passed is committed (the parent moves `days`), and once
+// the gesture ends the grid eases to the nearest day, leaning toward the
+// direction it was scrolled in. With `weekPull`, a gesture that ends close to
+// the start of a week locks onto it. The offset is written straight to a CSS
+// variable so scrolling never re-renders the grid.
 
 /** Horizontal offset of the strip from its resting place, in px; negative shows later days. */
 let sx = 0
-/** Pages the parent was asked to move that have not reached the props yet. */
-let pendingPages = 0
+/** Columns the parent was asked to move that have not reached the props yet. */
+let pendingCols = 0
 let lastDir = 0
 let gestureAxis: 'x' | 'y' | null = null
 let idleTimer: number | undefined
 let snapFrame = 0
-const SNAP_LEAN = 0.12
+/** How far past a column (as a fraction of it) a gesture has to go to move on to it. */
+const SNAP_LEAN = 0.2
+/** How close (in days of a seven-day week) the end of a gesture has to be to a week start to lock onto it. */
+const WEEK_PULL_DAYS = 1.5
 const GESTURE_GAP = 160
 
 function pageW() {
 	return viewportEl.value?.clientWidth ?? 0
+}
+
+function colW() {
+	return pageW() / Math.max(1, props.days.length)
 }
 
 function applyOffset() {
@@ -275,25 +287,23 @@ function clampOffset() {
 	sx = Math.max(min, Math.min(max, sx))
 }
 
-/** Commits a page once the strip has slid a whole page; the props catch up in `watch(days)`. */
-function maybeTurnPage() {
-	const w = pageW()
-	if (!w || pendingPages) return
-	if (sx <= -w && strip.value.canForward) {
-		pendingPages = 1
-		emit('page', 1)
-	} else if (sx >= w && strip.value.canBack) {
-		pendingPages = -1
-		emit('page', -1)
-	}
+/** Commits the whole columns the strip has slid by; the props catch up in `watch(days)`. */
+function maybeShift() {
+	const c = colW()
+	if (!c || pendingCols) return
+	// A hair of tolerance so an animation that lands on a column commits it.
+	const cols = Math.trunc(-sx / c + (sx < 0 ? 1e-3 : -1e-3))
+	if (!cols) return
+	pendingCols = cols
+	emit('shift', cols)
 }
 
 watch(() => props.days.map(dateKey).join(), () => {
-	if (pendingPages) {
-		// The strip moved one page under the offset: shift the offset back so
-		// the same days stay under the fingers.
-		sx += pendingPages * pageW()
-		pendingPages = 0
+	if (pendingCols) {
+		// The strip moved under the offset: shift the offset back so the same
+		// days stay under the fingers.
+		sx += pendingCols * colW()
+		pendingCols = 0
 	} else {
 		// Navigated some other way (buttons, mini calendar): start at rest.
 		stopSnap()
@@ -330,27 +340,52 @@ function onWheel(e: WheelEvent) {
 	lastDir = Math.sign(d)
 	sx -= d
 	clampOffset()
-	maybeTurnPage()
+	maybeShift()
 	applyOffset()
 }
 
 function endGesture() {
 	const axis = gestureAxis
 	gestureAxis = null
-	if (axis === 'x') snapToPage()
+	if (axis === 'x') snapToColumn()
 }
 
-function snapToPage() {
-	const w = pageW()
-	if (!w) return
-	const frac = sx / w
-	let target = 0
-	if (lastDir > 0 && frac < -SNAP_LEAN) target = -w
-	else if (lastDir < 0 && frac > SNAP_LEAN) target = w
-	else if (Math.abs(frac) > 0.5) target = Math.sign(frac) * w
-	if (target < 0 && !strip.value.canForward) target = 0
-	if (target > 0 && !strip.value.canBack) target = 0
-	animateTo(target)
+/** Index into the strip of the first column of each week, other than the strip's first. */
+function weekStarts(): number[] {
+	const ds = strip.value.days
+	const out: number[] = []
+	for (let i = 1; i < ds.length; i++) {
+		if (dateKey(startOfWeek(ds[i])) !== dateKey(startOfWeek(ds[i - 1]))) out.push(i)
+	}
+	return out
+}
+
+/** Eases to a whole column: the one the gesture leaned into, or a week start close by. */
+function snapToColumn() {
+	const c = colW()
+	if (!c) return
+	// Columns scrolled past the resting place; positive shows later days.
+	const x = -sx / c
+	const lo = Math.floor(x)
+	let target = lastDir > 0
+		? (x - lo > SNAP_LEAN ? lo + 1 : lo)
+		: lastDir < 0
+			? (lo + 1 - x > SNAP_LEAN ? lo : lo + 1)
+			: Math.round(x)
+	if (props.weekPull) {
+		const pull = WEEK_PULL_DAYS * props.days.length / 7
+		let best: number | null = null
+		for (const i of weekStarts()) {
+			const t = i - strip.value.lead
+			if (Math.abs(t - x) <= pull && (best === null || Math.abs(t - x) < Math.abs(best - x))) best = t
+		}
+		if (best !== null) target = best
+	}
+	const n = props.days.length
+	const min = strip.value.canBack ? -strip.value.lead : 0
+	const max = strip.value.canForward ? strip.value.days.length - strip.value.lead - n : 0
+	target = Math.max(min, Math.min(max, target))
+	animateTo(-target * c)
 }
 
 function animateTo(target: number) {
@@ -367,7 +402,7 @@ function animateTo(target: number) {
 		if (p >= 1) {
 			snapFrame = 0
 			sx = target
-			maybeTurnPage()
+			maybeShift()
 		} else {
 			snapFrame = requestAnimationFrame(tick)
 		}
