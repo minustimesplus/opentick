@@ -84,6 +84,10 @@ let nowTimer: number | undefined
 
 onMounted(() => {
 	rootEl.value?.addEventListener('wheel', onWheel, {passive: false})
+	rootEl.value?.addEventListener('touchstart', onTouchStart, {passive: true})
+	rootEl.value?.addEventListener('touchmove', onTouchMove, {passive: false})
+	rootEl.value?.addEventListener('touchend', onTouchEnd)
+	rootEl.value?.addEventListener('touchcancel', onTouchEnd)
 	fit()
 	ro = new ResizeObserver(fit)
 	if (bodyEl.value) ro.observe(bodyEl.value)
@@ -93,6 +97,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	rootEl.value?.removeEventListener('wheel', onWheel)
+	rootEl.value?.removeEventListener('touchstart', onTouchStart)
+	rootEl.value?.removeEventListener('touchmove', onTouchMove)
+	rootEl.value?.removeEventListener('touchend', onTouchEnd)
+	rootEl.value?.removeEventListener('touchcancel', onTouchEnd)
 	stopSnap()
 	clearTimeout(idleTimer)
 	ro?.disconnect()
@@ -350,6 +358,82 @@ function endGesture() {
 	if (axis === 'x') snapToColumn()
 }
 
+// Finger swipes on touch screens (phones, iPad) slide the columns the same
+// way. The grid only lets the browser pan vertically (`touch-action: pan-y`),
+// so a sideways swipe is ours; it drops any drag a pointer started, since on
+// touch the first few pixels of a swipe also reach the pointer handlers.
+interface TouchSwipe {
+	id: number
+	x0: number
+	y0: number
+	lastX: number
+	lastT: number
+	/** Finger speed in px/ms; positive moves right. */
+	v: number
+	axis: 'x' | 'y' | null
+}
+let touch: TouchSwipe | null = null
+/** How far a finger moves before a touch is read as a swipe on one axis. */
+const TOUCH_SLOP = 8
+/** How long (ms) a fling coasts at its release speed before settling. */
+const FLING_MS = 120
+
+function onTouchStart(e: TouchEvent) {
+	if (e.touches.length !== 1 || (!strip.value.canBack && !strip.value.canForward)) {
+		touch = null
+		return
+	}
+	const p = e.touches[0]
+	touch = {id: p.identifier, x0: p.clientX, y0: p.clientY, lastX: p.clientX, lastT: e.timeStamp, v: 0, axis: null}
+}
+
+function onTouchMove(e: TouchEvent) {
+	if (!touch) return
+	if (e.touches.length !== 1) {
+		// A second finger: settle and leave it to the browser.
+		onTouchEnd()
+		return
+	}
+	const p = e.touches[0]
+	if (p.identifier !== touch.id) return
+	if (!touch.axis) {
+		const dx = p.clientX - touch.x0
+		const dy = p.clientY - touch.y0
+		if (Math.hypot(dx, dy) < TOUCH_SLOP) return
+		touch.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+		if (touch.axis === 'y') return
+		if (drag) cancel()
+		stopSnap()
+		touch.lastX = p.clientX
+		touch.lastT = e.timeStamp
+	}
+	if (touch.axis !== 'x') return
+	if (e.cancelable) e.preventDefault()
+	const d = p.clientX - touch.lastX
+	const dt = e.timeStamp - touch.lastT
+	if (dt > 0) touch.v = 0.7 * (d / dt) + 0.3 * touch.v
+	touch.lastX = p.clientX
+	touch.lastT = e.timeStamp
+	if (!d) return
+	// Moving the finger left shows later days.
+	lastDir = -Math.sign(d)
+	sx += d
+	clampOffset()
+	maybeShift()
+	applyOffset()
+}
+
+function onTouchEnd(e?: TouchEvent) {
+	if (!touch) return
+	if (e && Array.from(e.touches).some(t => t.identifier === touch!.id)) return
+	const t = touch
+	touch = null
+	if (t.axis !== 'x') return
+	// A finger resting before lifting off has no speed left.
+	const v = e && e.timeStamp - t.lastT > 80 ? 0 : t.v
+	snapToColumn(v * FLING_MS)
+}
+
 /** Index into the strip of the first column of each week, other than the strip's first. */
 function weekStarts(): number[] {
 	const ds = strip.value.days
@@ -360,12 +444,15 @@ function weekStarts(): number[] {
 	return out
 }
 
-/** Eases to a whole column: the one the gesture leaned into, or a week start close by. */
-function snapToColumn() {
+/**
+ * Eases to a whole column: the one the gesture leaned into, or a week start close by.
+ * `coast` (px, like `sx`) is how much further a fling would carry the strip.
+ */
+function snapToColumn(coast = 0) {
 	const c = colW()
 	if (!c) return
 	// Columns scrolled past the resting place; positive shows later days.
-	const x = -sx / c
+	const x = -(sx + coast) / c
 	const lo = Math.floor(x)
 	let target = lastDir > 0
 		? (x - lo > SNAP_LEAN ? lo + 1 : lo)
@@ -816,6 +903,8 @@ const today0 = computed(() => startOfDay(now.value))
 	user-select: none;
 	/* Sideways swipes scroll the days, not the browser history. */
 	overscroll-behavior-x: none;
+	/* The browser only pans vertically; sideways finger swipes are handled in script. */
+	touch-action: pan-y;
 }
 
 .tg.dragging {

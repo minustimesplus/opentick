@@ -156,7 +156,9 @@ fun Timeline(
                         for (d in days) {
                             val list = itemsFor(d).filter { it.startMin == null }
                             Column(Modifier.width(colW).padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val visible = if (list.size > rows) list.take(rows - 1) else list
+                                // `rows` counts the visible days only, so the day sliding in can have
+                                // more chips than rows, even when rows is 0.
+                                val visible = if (list.size > rows) list.take((rows - 1).coerceAtLeast(0)) else list
                                 for (it in visible) {
                                     val (bg, fg) = eventColors(it.color, p.dark)
                                     Text(
