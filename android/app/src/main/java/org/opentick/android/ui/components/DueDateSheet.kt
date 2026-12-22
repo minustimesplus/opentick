@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.AlertDialog
@@ -94,7 +95,7 @@ fun DueDateSheet(current: Long?, onPick: (Long?) -> Unit, onDismiss: () -> Unit,
         val due = time?.let { atTimeMillis(d, it) } ?: allDayMillis(d)
         if (detail == null) return onPick(due)
         val offered = org.opentick.android.util.reminderPresets(allDay = time == null)
-        val rem = org.opentick.android.util.withFirstReminder(detail.reminders, reminder.takeIf { it in offered } ?: org.opentick.android.util.ReminderPreset.NONE, hasDate = true)
+        val rem = org.opentick.android.util.withFirstReminder(detail.reminders, reminder.takeIf { it in offered } ?: org.opentick.android.util.ReminderPreset.NONE, hasDate = true, relativeTo = detail.reminderRelativeTo)
         val spec = repeat
         // An nth-weekday rule is pinned to the date, so it follows a date change.
         val rebuild = repeatDirty || (spec != null && spec.raw == null && spec.freq == org.opentick.android.util.RepeatFreq.MONTHLY && spec.monthMode == org.opentick.android.util.MonthMode.NTH)
@@ -126,13 +127,24 @@ fun DueDateSheet(current: Long?, onPick: (Long?) -> Unit, onDismiss: () -> Unit,
                 val offered = org.opentick.android.util.reminderPresets(allDay = time == null)
                 val shown = reminder.takeIf { it in offered } ?: org.opentick.android.util.ReminderPreset.NONE
                 val extra = detail.reminders.size - 1
+                // Without a reminder of its own the task uses Settings → Default reminder.
+                val defaultLabel = "Default (" + (if (time == null) "9:00" else org.opentick.android.util.leadLabel(org.opentick.android.util.ScheduleSettings.reminderLeadMinutes)) + ")"
+                fun label(r: org.opentick.android.util.ReminderPreset) = if (r == org.opentick.android.util.ReminderPreset.NONE) defaultLabel else r.label
                 ChoiceRow(
                     Icons.Outlined.Alarm, "Reminder",
-                    shown.label + if (extra > 0) " +$extra" else "", shown != org.opentick.android.util.ReminderPreset.NONE,
-                    offered.map { it to it.label },
+                    label(shown) + if (extra > 0) " +$extra" else "", shown != org.opentick.android.util.ReminderPreset.NONE,
+                    offered.map { it to label(it) },
                 ) { reminder = it }
                 ChoiceRow(Icons.Outlined.Repeat, "Repeat", repeatValue(repeat, date), repeat != null, repeatChoices(date)) { choice ->
                     if (choice == null) customRepeat = true else { repeat = choiceSpec(choice); repeatDirty = true }
+                }
+                detail.deadlineMode?.let { on ->
+                    // Deadline mode: Today and Next 7 Days list the task every day until it's due.
+                    var dl by remember { mutableStateOf(on) }
+                    ChoiceRow(Icons.Outlined.Flag, "Deadline mode", if (dl) "On" else "Off", dl, listOf(true to "On", false to "Off")) {
+                        dl = it
+                        detail.onDeadlineMode(it)
+                    }
                 }
             } else if (repeatLabel != null) OptionRow(Icons.Outlined.DateRange, "Repeat", repeatLabel, true, null)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {

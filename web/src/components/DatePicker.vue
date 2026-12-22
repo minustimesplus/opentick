@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
-import {AlarmClock, CalendarPlus, ChevronLeft, ChevronRight, Clock, Moon, Repeat, Sun, Sunrise, X} from 'lucide-vue-next'
+import {AlarmClock, CalendarPlus, ChevronLeft, ChevronRight, Clock, Flag, Moon, Repeat, Sun, Sunrise, X} from 'lucide-vue-next'
 import type {Reminder, Task} from '@/api/types'
 import {
 	addDays, addMonths, dateKey, fmtMonthYear, fmtWeekdayNarrow, getSchedule, isSameDay, minutesOfDay,
-	schedulePatch, startOfDay, startOfMonth, startOfWeek, withMinutes,
+	isDeadlineMode, schedulePatch, startOfDay, startOfMonth, startOfWeek, withMinutes,
 } from '@/lib/dates'
 import {t, type MessageKey} from '@/lib/i18n'
+import {prefs} from '@/lib/prefs'
+import {leadLabel} from '@/lib/reminderNotifier'
 import {describeRepeat, matchPreset, parseRepeat, PRESETS, presetLabel, presetSpec, repeatPatch, type RepeatPreset, type RepeatSpec} from '@/lib/repeat'
 import type {TaskPatch} from '@/stores/data'
 import RepeatEditor from './RepeatEditor.vue'
@@ -61,11 +63,20 @@ const remOptions = computed<RemKey[]>(() => isAllDay.value ? ['none', 'day9', 'd
 
 function initialReminder(): RemKey {
 	const r = props.task?.reminders?.[0]
-	if (!r || r.relative_to !== 'due_date' && r.relative_to !== 'start_date') return 'none'
+	if (!r || !['due_date', 'start_date', 'end_date'].includes(r.relative_to ?? '')) return 'none'
 	const found = (Object.keys(REM) as RemKey[]).find(k => REM[k].period === r.relative_period)
 	return found ?? 'none'
 }
 const reminder = ref<RemKey>(initialReminder())
+
+/** Without a reminder of its own the task uses Settings > Notifications > Default reminder. */
+function remLabel(k: RemKey): string {
+	if (k !== 'none') return t(REM[k].label)
+	return t('remDefault', {when: isAllDay.value ? t('remDay9') : leadLabel(prefs.reminderLeadMinutes)})
+}
+
+// Deadline mode: shown as it applies to the task; saved only when it differs from Settings.
+const deadline = ref(isDeadlineMode(props.task ?? {}))
 const extraReminders: Reminder[] = (props.task?.reminders ?? []).slice(1)
 
 // ---- repeat ----
@@ -145,7 +156,10 @@ function buildPatch(): TaskPatch {
 	const rem = REM[reminder.value]
 	let reminders: Reminder[] = extraReminders
 	if (d && reminder.value !== 'none' && remOptions.value.includes(reminder.value)) {
-		reminders = [{relative_to: 'due_date', relative_period: rem.period}, ...extraReminders]
+		// An event reminds relative to its start (or its end with "Use end time for events"):
+		// its due date may be the end, as CalDAV and other apps store it.
+		const relativeTo = tab.value === 'duration' ? (prefs.showEndTime ? 'end_date' : 'start_date') : 'due_date'
+		reminders = [{relative_to: relativeTo, relative_period: rem.period}, ...extraReminders]
 	} else if (!d) {
 		reminders = []
 	}
@@ -155,7 +169,9 @@ function buildPatch(): TaskPatch {
 	const rep = !d ? repeatPatch(null, today) : rebuild ? repeatPatch(spec, d) : {}
 	const occ = showOccurrences.value && !!d && !!spec
 	const occPatch = occ !== !!props.task?.show_future_occurrences ? {show_future_occurrences: occ} : {}
-	return {...sched, reminders, ...rep, ...occPatch}
+	const dl = deadline.value === prefs.deadlineMode ? null : deadline.value
+	const dlPatch = dl !== (props.task?.deadline_mode ?? null) ? {deadline_mode: dl} : {}
+	return {...sched, reminders, ...rep, ...occPatch, ...dlPatch}
 }
 
 function apply() {
@@ -237,7 +253,7 @@ function clear() {
 				<AlarmClock :size="16" />
 				<span class="row-label">{{ t('reminder') }}</span>
 				<select v-model="reminder" class="sel">
-					<option v-for="k in remOptions" :key="k" :value="k">{{ t(REM[k].label) }}</option>
+					<option v-for="k in remOptions" :key="k" :value="k">{{ remLabel(k) }}</option>
 				</select>
 			</label>
 			<label class="row">
@@ -252,6 +268,11 @@ function clear() {
 			<label v-if="repeatSpec" class="row occ-row" :title="t('repShowOccurrencesHint')">
 				<input v-model="showOccurrences" type="checkbox" class="occ-check">
 				<span class="row-label">{{ t('repShowOccurrences') }}</span>
+			</label>
+			<label v-if="day" class="row occ-row" :title="t('deadlineModeTaskHint')">
+				<input v-model="deadline" type="checkbox" class="occ-check">
+				<Flag :size="14" class="dl-icon" />
+				<span class="row-label">{{ t('deadlineMode') }}</span>
 			</label>
 		</div>
 
@@ -399,6 +420,10 @@ function clear() {
 .occ-row {
 	height: 28px;
 	font-size: 13px;
+}
+
+.dl-icon {
+	color: var(--text-3);
 }
 
 .occ-check {

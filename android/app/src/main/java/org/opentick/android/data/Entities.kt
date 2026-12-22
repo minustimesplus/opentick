@@ -73,6 +73,8 @@ data class TaskEntity(
     val parentId: Long? = null,
     /** Pinned (the server's is_favorite). Null on rows from before pins were synced, so a push leaves the server's value alone. */
     val isFavorite: Boolean? = null,
+    /** Deadline mode for this task (the server's deadline_mode); null follows the synced setting. */
+    val deadlineMode: Boolean? = null,
     /** The task's reminders as the server's JSON list ([ApiReminder]); null if unknown (not sent on push). */
     val reminders: String? = null,
     /** Assigned users as JSON ([ApiAssignee]); read from the server, changed online only. */

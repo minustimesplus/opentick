@@ -7,7 +7,10 @@ import org.opentick.android.data.viewKey
 import org.opentick.android.ui.Data
 import org.opentick.android.ui.ListSel
 import org.opentick.android.ui.SmartList
+import org.opentick.android.util.deadlineOf
+import org.opentick.android.util.deadlineOpenOn
 import org.opentick.android.util.isOverdue
+import org.opentick.android.util.shownTime
 import org.opentick.android.util.splitEmoji
 import org.opentick.android.util.toLocalDate
 import org.opentick.android.util.today
@@ -41,18 +44,20 @@ fun layoutProject(sel: ListSel, d: Data): Long? = when (sel) {
 fun tasksFor(sel: ListSel, d: Data, me: String = "", filterIds: Set<Long>? = null): List<TaskEntity> {
     val now = System.currentTimeMillis()
     val t = today()
-    fun dayDiff(task: TaskEntity) = task.dueDate?.let { ChronoUnit.DAYS.between(t, it.toLocalDate()) }
+    // By the time a task is shown at (an event's start, or its end with "Use end time for events").
+    fun dayDiff(task: TaskEntity) = shownTime(task)?.let { ChronoUnit.DAYS.between(t, it.toLocalDate()) }
+    // Deadline mode (the synced setting, or the task's own) also lists open tasks on every day up to their deadline.
     return when (sel) {
         is ListSel.Smart -> when (sel.kind) {
             SmartList.TODAY -> d.tasks.filter { task ->
                 val dd = dayDiff(task) ?: return@filter false
                 if (task.done) dd == 0L || (task.doneAt?.toLocalDate() == t && dd <= 0)
-                else dd <= 0L || isOverdue(task.dueDate!!, now)
+                else dd <= 0L || deadlineOf(task)?.let { isOverdue(it, now) } == true || deadlineOpenOn(task, t)
             }
-            SmartList.TOMORROW -> d.tasks.filter { dayDiff(it) == 1L }
+            SmartList.TOMORROW -> d.tasks.filter { dayDiff(it) == 1L || deadlineOpenOn(it, t.plusDays(1)) }
             SmartList.NEXT7 -> d.tasks.filter { task ->
                 val dd = dayDiff(task) ?: return@filter false
-                dd < 7 && (dd >= 0 || !task.done)
+                (dd < 7 && (dd >= 0 || !task.done)) || deadlineOpenOn(task, t)
             }
             SmartList.INBOX -> d.tasks.filter { it.projectId == d.inbox?.id }
             SmartList.ALL -> d.tasks
@@ -73,9 +78,8 @@ fun tasksFor(sel: ListSel, d: Data, me: String = "", filterIds: Set<Long>? = nul
 /** Completed and Won't Do list closed tasks; they have no sort, layout or add button. */
 fun isClosedList(sel: ListSel) = sel == ListSel.Smart(SmartList.COMPLETED) || sel == ListSel.Smart(SmartList.WONT_DO)
 
-/** The day a task is planned for: the start of a range, else its due date. */
-private fun dateValue(t: TaskEntity): Long =
-    t.startDate?.takeIf { t.endDate != null && t.endDate > it } ?: t.dueDate ?: t.startDate ?: Long.MAX_VALUE
+/** When a task is planned for: the start of a range (or its end with "Use end time for events"), else its due date. */
+private fun dateValue(t: TaskEntity): Long = shownTime(t) ?: Long.MAX_VALUE
 
 private val titleCollator: Collator get() = Collator.getInstance().apply { strength = Collator.SECONDARY }
 
@@ -95,7 +99,7 @@ fun sortTasks(
     val byId = compareBy<TaskEntity> { it.viewKey() }
     val cmp: Comparator<TaskEntity> = when (sort) {
         ListSort.DATE -> if (sel == ListSel.Smart(SmartList.TODAY)) {
-            compareByDescending<TaskEntity> { it.dueDate ?: 0 }.thenBy { it.created }.thenBy { it.id }
+            compareByDescending<TaskEntity> { shownTime(it) ?: 0 }.thenBy { it.created }.thenBy { it.id }
         } else {
             compareBy<TaskEntity> { dateValue(it) }.thenByDescending { it.priority.coerceIn(0, 3) }.then(byId)
         }

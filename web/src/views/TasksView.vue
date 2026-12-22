@@ -20,7 +20,7 @@ import {parentId, useData, type TaskPatch} from '@/stores/data'
 import {prefs} from '@/lib/prefs'
 import {t} from '@/lib/i18n'
 import {
-	addDays, dateKey, dayDiff, fmtDayMonth, fmtLongDate, fmtWeekdayLong, getSchedule, isOverdue, parseDate,
+	addDays, anchorTime, dateKey, dayDiff, fmtDayMonth, fmtLongDate, fmtWeekdayLong, getSchedule, isOverdue, parseDate,
 	schedulePatch, startOfDay,
 } from '@/lib/dates'
 import {splitEmoji} from '@/lib/tasks'
@@ -305,19 +305,24 @@ const baseSections = computed<Section[]>(() => {
 	if (g && g !== 'section') return groupTasks(openTasks.value, g, groupContext())
 	if (g === 'section') return [{key: 'all', title: '', tasks: openTasks.value}]
 	if (v.kind === 'today' || v.kind === 'week') {
-		const overdue = openTasks.value.filter(task => isOverdue(task, now) && dayDiff(getSchedule(task)!.date, now) < 0)
+		const overdue = openTasks.value.filter(task => isOverdue(task, now) && dayDiff(anchorTime(getSchedule(task)!), now) < 0)
 		const rest = openTasks.value.filter(task => !overdue.includes(task))
 		const out: Section[] = []
 		if (overdue.length) out.push({key: 'overdue', title: t('overdue'), tasks: overdue})
 		if (v.kind === 'today') {
 			out.push({key: 'today', title: t('today'), tasks: rest})
 		} else {
+			// Tasks dated before today that aren't overdue (still running) go under today.
+			const dayOf = (task: Task) => Math.max(0, dayDiff(anchorTime(getSchedule(task)!), now))
 			for (let i = 0; i < 7; i++) {
 				const day = addDays(startOfDay(now), i)
-				const tasks = rest.filter(task => dayDiff(getSchedule(task)!.date, day) === 0)
+				const tasks = rest.filter(task => dayOf(task) === i)
 				const title = i === 0 ? t('today') : i === 1 ? t('tomorrow') : `${fmtWeekdayLong(day)}`
 				out.push({key: `d${i}`, title: `${title}${i > 1 ? ', ' + fmtDayMonth(day) : ''}`, tasks})
 			}
+			// Deadline mode brings in tasks due after the week.
+			const later = rest.filter(task => dayOf(task) >= 7)
+			if (later.length) out.push({key: 'later', title: t('later'), tasks: later})
 		}
 		return out.filter(s => s.tasks.length || (v.kind === 'today' && s.key === 'today'))
 	}

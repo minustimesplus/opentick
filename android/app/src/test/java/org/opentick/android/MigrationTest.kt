@@ -47,7 +47,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, path.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
         val task = room.tasks().get(1)!!
         assertEquals("Written offline", task.title)
         assertEquals(true, task.dirty)
@@ -77,12 +77,13 @@ class MigrationTest {
             db.version = 2
         }
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, path.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
         val child = room.tasks().get(2)!!
         assertEquals(1L, child.parentId)
         assertNull(child.isFavorite) // unknown until the next sync: a push leaves the server's pin alone
         assertNull(child.reminders)
         assertEquals("", child.assignees)
+        assertNull(child.deadlineMode) // follows the synced setting
         assertNull(room.tasks().get(1)!!.parentId)
         room.close()
     }

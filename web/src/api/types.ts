@@ -39,6 +39,8 @@ export interface Task {
 	repeat_rule?: string
 	/** Calendars show all upcoming repeats of the task, not just the current one. */
 	show_future_occurrences?: boolean
+	/** Deadline mode for this task; null/missing follows Settings (prefs.deadlineMode). */
+	deadline_mode?: boolean | null
 	/** Client-only: set on the projected copies of a repeating task the calendar draws (1 = the next repeat). */
 	occurrence?: number
 	hex_color?: string

@@ -289,6 +289,18 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
 
     private fun withEntry(key: String, entry: String, value: JsonElement) = with(key, JsonObject(obj(key) + (entry to value)))
 
+    // Settings > Date & Time and Notifications on the web (prefs.ts).
+    /** Show, sort and notify about events at their end time instead of their start. */
+    val showEndTime: Boolean get() = str(json["showEndTime"]) == "true"
+    /** Minutes before its time a task without reminders of its own notifies (0 = on time). */
+    val reminderLeadMinutes: Int get() = str(json["reminderLeadMinutes"])?.toDoubleOrNull()?.toInt()?.coerceAtLeast(0) ?: 0
+    /** Today, Tomorrow and Next 7 Days show dated tasks until they're past due; a task's own deadline_mode overrides it. */
+    val deadlineMode: Boolean get() = str(json["deadlineMode"]) == "true"
+
+    fun withShowEndTime(on: Boolean) = with("showEndTime", JsonPrimitive(on))
+    fun withReminderLeadMinutes(minutes: Int) = with("reminderLeadMinutes", JsonPrimitive(minutes))
+    fun withDeadlineMode(on: Boolean) = with("deadlineMode", JsonPrimitive(on))
+
     /** Settings > Features on the web; missing means on. */
     fun feature(name: String): Boolean = ((json["features"] as? JsonObject)?.get(name) as? JsonPrimitive)?.content != "false"
 

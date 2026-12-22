@@ -8,6 +8,8 @@ import {useData} from '@/stores/data'
 import {prefs} from '@/lib/prefs'
 import {
 	DEFAULT_DAILY_TIME,
+	LEAD_OPTIONS,
+	leadLabel,
 	notificationPermission,
 	notificationsSupported,
 	requestNotificationPermission,
@@ -65,6 +67,13 @@ const constantReminder = computed({
 	set: (value: boolean) => {
 		prefs.constantReminder = value
 	},
+})
+
+const leads = computed(() => {
+	const list: number[] = [...LEAD_OPTIONS]
+	// Keep a value set on another device selectable.
+	if (!list.includes(prefs.reminderLeadMinutes)) list.push(prefs.reminderLeadMinutes)
+	return list.sort((a, b) => a - b).map(value => ({value, label: leadLabel(value)}))
 })
 
 /** Whether this server sends mail at all; null until /info answered. */
@@ -128,6 +137,14 @@ function sendTest() {
 			<span />
 			<button class="s-link" @click="sendTest">{{ t('sendTestNotification') }}</button>
 		</div>
+	</div>
+
+	<div class="s-card">
+		<div class="s-row">
+			<span>{{ t('defaultReminder') }}</span>
+			<SettingSelect v-model="prefs.reminderLeadMinutes" :options="leads" />
+		</div>
+		<div class="s-desc">{{ t('defaultReminderDesc') }}</div>
 	</div>
 
 	<div class="s-card" :class="{soon: !webReminder}">

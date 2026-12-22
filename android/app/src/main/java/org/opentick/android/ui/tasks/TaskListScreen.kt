@@ -272,7 +272,7 @@ private fun groupTasks(tasks: List<TaskEntity>, mode: GroupMode, d: Data, comple
         tasks.groupBy { (it.doneAt ?: it.updated).toLocalDate() }.entries.sortedByDescending { it.key }
             .map { (day, list) -> Group("d$day", formatLongDay(day), null, null, null, list) }
     } else {
-        tasks.groupBy { sectionOf(it.dueDate) }.toSortedMap().map { (s, list) ->
+        tasks.groupBy { sectionOf(it) }.toSortedMap().map { (s, list) ->
             Group("s${s.name}", s.title, null, null, if (s == Section.OVERDUE) Overdue else null, list)
         }
     }

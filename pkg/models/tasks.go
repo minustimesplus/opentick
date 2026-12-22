@@ -117,6 +117,8 @@ type Task struct {
 	RepeatRule string `xorm:"varchar(500) null 'repeat_rule'" json:"repeat_rule" maxLength:"500" doc:"An RFC 5545 RRULE value (without the RRULE: prefix) describing how the task repeats, e.g. FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR or FREQ=MONTHLY;BYDAY=-1FR;COUNT=5. Supports FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYDAY (ordinals for monthly/yearly), BYMONTHDAY, BYMONTH, WKST and one of COUNT or UNTIL. COUNT is the number of occurrences left including the current one and counts down as the task is completed. Takes precedence over repeat_after; with repeat_mode 2 the next occurrence counts from the completion date. Stored in canonical form; empty means no rule."`
 	// Whether calendars show the task's upcoming repeats ahead of time.
 	ShowFutureOccurrences bool `xorm:"bool not null default false 'show_future_occurrences'" json:"show_future_occurrences" doc:"Whether calendar views show all upcoming occurrences of a repeating task ahead of time, rather than only the current one. Display-only: it does not change how the task repeats."`
+	// Deadline mode for this task, overriding the user's setting. Null follows the setting.
+	DeadlineMode *bool `xorm:"bool null 'deadline_mode'" json:"deadline_mode" doc:"Deadline mode for this task: when on, the task counts as something to work on every day until its due date, so the Today, Tomorrow and Next 7 Days lists show it as long as it is not past due. Null follows the user's setting (stored by the apps in frontend_settings); true or false overrides it for this task. Display-only."`
 	// The task priority. Can be anything you want, it is possible to sort by this later.
 	Priority int64 `xorm:"bigint null" json:"priority"`
 	// When this task starts.
@@ -1368,6 +1370,7 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 		"repeat_mode",
 		"repeat_rule",
 		"show_future_occurrences",
+		"deadline_mode",
 		"cover_image_attachment_id",
 	}
 
@@ -1443,6 +1446,9 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 		}
 		if !fieldSet["show_future_occurrences"] {
 			t.ShowFutureOccurrences = ot.ShowFutureOccurrences
+		}
+		if !fieldSet["deadline_mode"] {
+			t.DeadlineMode = ot.DeadlineMode
 		}
 		if !fieldSet["cover_image_attachment_id"] {
 			t.CoverImageAttachmentID = ot.CoverImageAttachmentID
@@ -1725,6 +1731,8 @@ func (t *Task) updateSingleTask(s *xorm.Session, a web.Auth, fields []string) (e
 	if !t.ShowFutureOccurrences {
 		ot.ShowFutureOccurrences = false
 	}
+	// Deadline mode: a pointer, so merging never clears it; null means "follow the setting".
+	ot.DeadlineMode = t.DeadlineMode
 	// Is Favorite
 	if !t.IsFavorite {
 		ot.IsFavorite = false

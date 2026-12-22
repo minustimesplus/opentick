@@ -255,10 +255,25 @@ fun AppearanceSettings(vm: MainViewModel) {
 @Composable
 fun DateTimeSettings(vm: MainViewModel) {
     val week by vm.prefs.weekStart.collectAsState()
+    // Synced with the web and desktop apps (Settings > Date & Time there).
+    val views by vm.views.collectAsState()
     SettingsPage("Date & Time", vm::back) {
         Label("Start week on")
         SettingsCard {
             for ((v, name) in listOf(0 to "System Default", 6 to "Saturday", 7 to "Sunday", 1 to "Monday")) RadioRow(name, week == v) { vm.prefs.setWeekStart(v) }
+        }
+        Label("Tasks")
+        SettingsCard {
+            SwitchRow(
+                "Use end time for events",
+                "Show, sort and notify about events (tasks with a start and end time) at their end time instead of their start.",
+                views.showEndTime,
+            ) { on -> vm.updateViews { it.withShowEndTime(on) } }
+            SwitchRow(
+                "Deadline mode",
+                "Today, Tomorrow and Next 7 Days also show tasks due later, until they're past due. Each task can be set the other way in its date sheet.",
+                views.deadlineMode,
+            ) { on -> vm.updateViews { it.withDeadlineMode(on) } }
         }
     }
 }
@@ -266,10 +281,19 @@ fun DateTimeSettings(vm: MainViewModel) {
 @Composable
 fun NotificationSettings(vm: MainViewModel) {
     var reminders by remember { mutableStateOf(vm.prefs.remindersEnabled) }
+    val views by vm.views.collectAsState()
     SettingsPage("Sounds & Notifications", vm::back) {
         SettingsCard {
-            SwitchRow("Task reminders", "Notify at a task's due time. All-day tasks remind at 9:00.", reminders) {
+            SwitchRow("Task reminders", "Notify at a task's reminders, or when it has none at the default reminder. All-day tasks remind at 9:00.", reminders) {
                 reminders = it; vm.prefs.remindersEnabled = it; vm.sync()
+            }
+        }
+        // Synced with the web and desktop apps (Settings > Notifications there).
+        Label("Default reminder")
+        SettingsCard {
+            val lead = views.reminderLeadMinutes
+            for (m in (org.opentick.android.util.LEAD_OPTIONS + lead).distinct().sorted()) {
+                RadioRow(org.opentick.android.util.leadLabel(m), lead == m) { vm.updateViews { it.withReminderLeadMinutes(m) } }
             }
         }
     }

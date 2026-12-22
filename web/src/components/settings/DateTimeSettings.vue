@@ -70,6 +70,19 @@ const calendars = computed<{value: AltCalendar, label: string}[]>(() => [
 		</div>
 		<div class="s-desc soon">{{ t('timeZoneDesc') }}</div>
 	</div>
+
+	<div class="card">
+		<div class="row">
+			<span>{{ t('useEndTime') }}</span>
+			<SettingToggle v-model="prefs.showEndTime" />
+		</div>
+		<div class="s-desc">{{ t('useEndTimeDesc') }}</div>
+		<div class="row">
+			<span>{{ t('deadlineMode') }}</span>
+			<SettingToggle v-model="prefs.deadlineMode" />
+		</div>
+		<div class="s-desc">{{ t('deadlineModeDesc') }}</div>
+	</div>
 </template>
 
 <style scoped>

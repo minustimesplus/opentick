@@ -21,10 +21,13 @@ import org.opentick.android.R
 import org.opentick.android.data.Prefs
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.data.TaskEntity
+import org.opentick.android.data.Views
 
 /**
- * Local notifications at a task's due time. They are scheduled on the device,
- * so they fire offline too. All-day tasks remind at 9:00 on the day.
+ * Local notifications at a task's reminders, or when it has none at the
+ * default reminder (Settings → Default reminder, before an event's start or
+ * end). They are scheduled on the device, so they fire offline too. All-day
+ * tasks remind at 9:00 on the day.
  */
 class Reminders(private val context: Context, private val prefs: Prefs) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -34,14 +37,15 @@ class Reminders(private val context: Context, private val prefs: Prefs) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun reschedule(tasks: List<TaskEntity>, @Suppress("UNUSED_PARAMETER") projects: List<ProjectEntity>) {
+    fun reschedule(tasks: List<TaskEntity>, @Suppress("UNUSED_PARAMETER") projects: List<ProjectEntity>, views: Views = prefs.views.value) {
         val now = System.currentTimeMillis()
         val horizon = now + 14L * 24 * 3600 * 1000
         val wanted = if (!prefs.remindersEnabled) emptyMap() else tasks
             .filter { !it.done && !it.deleted }
             .mapNotNull { t ->
                 // The task's next reminder (or its due time when it has none); one alarm per task.
-                val at = org.opentick.android.util.notificationTimes(t).firstOrNull { it > now } ?: return@mapNotNull null
+                val at = org.opentick.android.util.notificationTimes(t, views.reminderLeadMinutes, views.showEndTime)
+                    .firstOrNull { it > now } ?: return@mapNotNull null
                 if (at in (now + 1)..horizon) t to at else null
             }
             // Android caps alarms per app; the nearest ones matter.
@@ -109,7 +113,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     .setSmallIcon(R.drawable.ic_notification)
                     .setColor(0xFF4772FA.toInt())
                     .setContentTitle(task.title)
-                    .setContentText(task.dueDate?.let { org.opentick.android.util.formatDue(it) } ?: "Reminder")
+                    .setContentText(org.opentick.android.util.formatSchedule(task.dueDate, task.startDate, task.endDate) ?: "Reminder")
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -3,7 +3,7 @@
 // about lists, labels and kanban sections, so they can be unit tested.
 
 import type {Task} from '@/api/types'
-import {addDays, dayDiff, getSchedule, isOverdue, parseDate, schedulePatch, minutesOfDay, moveSchedule, startOfDay, withMinutes, type SchedulePatch} from './dates'
+import {addDays, anchorTime, dayDiff, getSchedule, isOverdue, parseDate, schedulePatch, minutesOfDay, moveSchedule, startOfDay, withMinutes, type SchedulePatch} from './dates'
 import {compareTitles, level} from './tasks'
 
 /** Synced per list in prefs.listSort. */
@@ -53,7 +53,7 @@ function time(value?: string | null): number {
 
 function dateValue(task: Task): number {
 	const s = getSchedule(task)
-	return s ? s.date.getTime() : Number.MAX_SAFE_INTEGER
+	return s ? anchorTime(s).getTime() : Number.MAX_SAFE_INTEGER
 }
 
 function firstTagTitle(task: Task): string | null {
@@ -119,7 +119,7 @@ export function dateGroups(list: Task[], ctx: Pick<GroupContext, 'now' | 'title'
 			continue
 		}
 		// Overdue means past its due time, not just an earlier start.
-		const diff = isOverdue(task, ctx.now) ? Math.min(-1, dayDiff(s.date, ctx.now)) : Math.max(0, dayDiff(s.date, ctx.now))
+		const diff = isOverdue(task, ctx.now) ? Math.min(-1, dayDiff(anchorTime(s), ctx.now)) : Math.max(0, dayDiff(anchorTime(s), ctx.now))
 		out[buckets.findIndex(b => b.test(diff))].tasks.push(task)
 	}
 	return [...out, noDate].filter(g => g.tasks.length)
