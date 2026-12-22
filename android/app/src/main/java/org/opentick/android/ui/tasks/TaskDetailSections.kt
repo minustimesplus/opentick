@@ -24,9 +24,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -51,7 +51,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,18 +109,33 @@ fun descendants(parentId: Long, tasks: List<TaskEntity>): List<TaskEntity> {
 }
 
 /**
- * Subtasks of a task (web SubtaskList.vue): tick them off, open them, add one,
- * swipe to delete, and long press and drag to reorder (the list's manual order).
+ * Subtasks of a task (web SubtaskList.vue): tick them off, open them, swipe to
+ * delete, and long press and drag to reorder (the list's manual order). Shows
+ * nothing when there are none; [SubtaskAddRow] at the bottom of the screen adds them.
  */
 @Composable
 fun SubtaskSection(vm: MainViewModel, parent: TaskEntity, data: Data) {
-    val p = LocalExtra.current
     val positions = vm.positions.collectAsState().value[parent.projectId].orEmpty()
     LaunchedEffect(parent.projectId) { vm.loadPositions(parent.projectId) }
     val subs = descendants(parent.id, data.tasks).sortedWith(
         compareBy<TaskEntity> { it.done }.thenBy { t -> t.serverId?.let { positions[it] } ?: Double.MAX_VALUE }.thenBy { it.created }.thenBy { it.id },
     )
+    if (subs.isEmpty()) return
     val direct = subs.filter { it.parentId == parent.id }
+    SectionTitle("Subtasks", "${direct.count { it.done }}/${direct.size}")
+    val server = vm.prefs.mode.collectAsState().value == AccountMode.SERVER
+    TaskRows(
+        subs, vm, data, showProject = false, onDelete = { vm.delete(it) },
+        onDrop = if (!server) null else RowDrop { d, t, z ->
+            vm.extras.drop(parent.projectId, data.projectMap[parent.projectId]?.serverId, subs.filter { !it.done }, d, t, z, custom = true, toCustom = {})
+        },
+    )
+}
+
+/** "Add subtask" for the bottom of the task screen, styled like the tags row; tap it to type one. */
+@Composable
+fun SubtaskAddRow(vm: MainViewModel, parent: TaskEntity) {
+    val p = LocalExtra.current
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -129,30 +147,25 @@ fun SubtaskSection(vm: MainViewModel, parent: TaskEntity, data: Data) {
         scope.launch { vm.repo.createTask(title = title, projectId = parent.projectId, parentId = parent.id) }
     }
 
-    SectionTitle("Subtasks", if (direct.isNotEmpty()) "${direct.count { it.done }}/${direct.size}" else null)
-    val server = vm.prefs.mode.collectAsState().value == AccountMode.SERVER
-    TaskRows(
-        subs, vm, data, showProject = false, onDelete = { vm.delete(it) },
-        onDrop = if (!server) null else RowDrop { d, t, z ->
-            vm.extras.drop(parent.projectId, data.projectMap[parent.projectId]?.serverId, subs.filter { !it.done }, d, t, z, custom = true, toCustom = {})
-        },
-    )
     if (adding) {
+        val focus = remember { FocusRequester() }
         TextField(
             draft, { draft = it.replace("\n", "") },
-            placeholder = { Text("Add subtask", color = p.textTertiary) },
+            placeholder = { Text("Add subtask", fontSize = 13.sp, color = p.textTertiary) },
             singleLine = true, colors = plainField,
+            textStyle = TextStyle(fontSize = 14.sp, color = p.text),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (draft.isBlank()) adding = false else add() }),
-            leadingIcon = { Icon(Icons.Outlined.Add, null, tint = Accent) },
+            leadingIcon = { Icon(Icons.Outlined.Checklist, null, tint = p.textTertiary, modifier = Modifier.size(18.dp)) },
             trailingIcon = { IconButton(onClick = { add(); adding = false }) { Icon(Icons.Outlined.Check, "Add", tint = Accent) } },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     } else {
-        Row(Modifier.fillMaxWidth().clickable { adding = true }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Add, null, tint = Accent, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Add subtask", color = Accent, fontSize = 15.sp)
+        Row(Modifier.fillMaxWidth().clickable { adding = true }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Checklist, null, tint = p.textTertiary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Add subtask", fontSize = 13.sp, color = p.textTertiary)
         }
     }
 }
