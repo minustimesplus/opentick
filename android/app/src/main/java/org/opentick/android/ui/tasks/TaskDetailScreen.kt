@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,10 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -44,7 +49,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -98,12 +105,19 @@ import androidx.compose.material.icons.outlined.SubdirectoryArrowLeft
 import androidx.compose.ui.focus.focusRequester
 import org.opentick.android.util.isOverdue
 
-/** Full screen task editor, like TickTick's task detail page. Edits save as you type. */
+/** The server-only parts of a task that open from the ⋮ menu instead of crowding the page. */
+private enum class DetailSheet(val title: String, val icon: ImageVector) {
+    ASSIGNEES("Assignees", Icons.Outlined.PersonAdd),
+    ATTACHMENTS("Attachments", Icons.Outlined.AttachFile),
+    COMMENTS("Comments", Icons.AutoMirrored.Outlined.Comment),
+}
+
 @Composable
 private fun SectionHeaderSmall(title: String) {
     Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = LocalExtra.current.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 14.dp))
 }
 
+/** Full screen task editor, like TickTick's task detail page. Edits save as you type. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, FlowPreview::class)
 @Composable
 fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
@@ -118,9 +132,13 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     var showList by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // Assignees, attachments and comments open from the ⋮ menu in a sheet.
+    var extraSheet by remember { mutableStateOf<DetailSheet?>(null) }
     // The description shows as Markdown; tap it to edit the text.
     var editingDesc by remember(taskId) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val attachments by vm.extras.attachments.collectAsState()
+    val comments by vm.extras.comments.collectAsState()
 
     BackHandler(onBack = onClose)
 
@@ -167,6 +185,20 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = extra.card) {
+                            if (mode == org.opentick.android.data.AccountMode.SERVER) {
+                                val counts = mapOf(
+                                    DetailSheet.ASSIGNEES to assigneesOf(t).size,
+                                    DetailSheet.ATTACHMENTS to attachments.items.size,
+                                    DetailSheet.COMMENTS to comments.items.size,
+                                )
+                                for (s in DetailSheet.entries) DropdownMenuItem(
+                                    text = { Text(s.title) },
+                                    leadingIcon = { Icon(s.icon, null) },
+                                    trailingIcon = { counts[s]?.takeIf { it > 0 }?.let { Text(it.toString(), color = extra.textTertiary) } },
+                                    onClick = { menu = false; extraSheet = s },
+                                )
+                                HorizontalDivider(color = extra.divider)
+                            }
                             DropdownMenuItem(
                                 text = { Text(if (t.wontDo) "Reopen" else "Won't do") },
                                 leadingIcon = { Icon(Icons.Outlined.DoNotDisturbOn, null) },
@@ -210,8 +242,24 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 },
             )
         },
+        // Tags and subtasks stay at the bottom of the screen, above the keyboard.
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().background(extra.card).navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = extra.divider)
+                Box(Modifier.fillMaxWidth().clickable { showTags = true }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Outlined.Sell, "Tags", tint = extra.textTertiary, modifier = Modifier.size(18.dp))
+                        if (tagTitles.isEmpty()) Text("Add tags", fontSize = 13.sp, color = extra.textTertiary)
+                        for (id in t.labelIdList) data.labelMap[id]?.let { LabelChip(it) }
+                    }
+                    LabelMenu(showTags, data.labels, tagTitles, { vm.setLabels(taskId, it) }, { showTags = false })
+                }
+                SubtaskAddRow(vm, t)
+                Spacer(Modifier.size(4.dp))
+            }
+        },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TaskCheckbox(t.done, t.priority, { vm.toggleDone(t) }, wontDo = t.wontDo)
                 Row(
@@ -287,14 +335,6 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                     onToggleCheck = { line -> desc = toggleCheck(text, line) },
                 )
             }
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { showTags = true }) {
-                    Icon(Icons.Outlined.Sell, "Tags", tint = extra.textTertiary, modifier = Modifier.size(18.dp))
-                    if (tagTitles.isEmpty()) Text("Add tags", fontSize = 13.sp, color = extra.textTertiary)
-                    for (id in t.labelIdList) data.labelMap[id]?.let { LabelChip(it) }
-                }
-                LabelMenu(showTags, data.labels, tagTitles, { vm.setLabels(taskId, it) }, { showTags = false })
-            }
             if (t.isRepeating || reminders.isNotEmpty()) {
                 val anchor = t.dueDate?.toLocalDate()
                 Text(
@@ -307,12 +347,6 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 )
             }
             SubtaskSection(vm, t, data)
-            if (mode == org.opentick.android.data.AccountMode.SERVER) {
-                SectionHeaderSmall("Assignees")
-                AssigneeSection(vm, t, data)
-                AttachmentSection(vm, t)
-                CommentSection(vm, t)
-            }
             Spacer(Modifier.size(24.dp))
             Text(
                 when {
@@ -323,6 +357,26 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 fontSize = 12.sp, color = extra.textTertiary,
                 modifier = Modifier.padding(horizontal = 16.dp).background(Color.Transparent),
             )
+        }
+    }
+
+    extraSheet?.let { sheet ->
+        ModalBottomSheet(
+            onDismissRequest = { extraSheet = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = extra.card,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
+                when (sheet) {
+                    DetailSheet.ASSIGNEES -> {
+                        SectionHeaderSmall("Assignees")
+                        AssigneeSection(vm, t, data)
+                    }
+                    DetailSheet.ATTACHMENTS -> AttachmentSection(vm, t)
+                    DetailSheet.COMMENTS -> CommentSection(vm, t)
+                }
+            }
         }
     }
 
