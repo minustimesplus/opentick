@@ -92,6 +92,20 @@ enum class Section(val title: String) {
     OVERDUE("Overdue"), TODAY("Today"), TOMORROW("Tomorrow"), NEXT7("Next 7 Days"), LATER("Later"), NODATE("No Date")
 }
 
+/** A task's section by its shown time ([shownTime]); overdue counts from its deadline ([deadlineOf]). */
+fun sectionOf(t: org.opentick.android.data.TaskEntity): Section {
+    val shown = shownTime(t) ?: return Section.NODATE
+    val due = deadlineOf(t)
+    if (due != null && isOverdue(due)) return Section.OVERDUE
+    val diff = ChronoUnit.DAYS.between(today(), shown.toLocalDate())
+    return when {
+        diff <= 0L -> Section.TODAY
+        diff == 1L -> Section.TOMORROW
+        diff < 7 -> Section.NEXT7
+        else -> Section.LATER
+    }
+}
+
 fun sectionOf(dueDate: Long?): Section {
     if (dueDate == null) return Section.NODATE
     if (isOverdue(dueDate)) return Section.OVERDUE

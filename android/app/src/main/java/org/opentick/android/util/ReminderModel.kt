@@ -23,7 +23,7 @@ enum class ReminderPreset(val period: Long?, val label: String) {
     DAY_BEFORE9(ALL_DAY_9 - 86400, "1 day early (9:00)"),
     ;
 
-    fun toReminder(): ApiReminder? = period?.let { ApiReminder(relativePeriod = it, relativeTo = "due_date") }
+    fun toReminder(relativeTo: String = "due_date"): ApiReminder? = period?.let { ApiReminder(relativePeriod = it, relativeTo = relativeTo) }
 }
 
 /** The presets offered for a task with or without a time, like the web. */
@@ -34,7 +34,7 @@ fun reminderPresets(allDay: Boolean): List<ReminderPreset> =
 /** Which preset the task's first reminder is; NONE if it has none or one the presets don't cover. */
 fun firstReminderPreset(reminders: List<ApiReminder>): ReminderPreset {
     val r = reminders.firstOrNull() ?: return ReminderPreset.NONE
-    if (r.relativeTo != "due_date" && r.relativeTo != "start_date") return ReminderPreset.NONE
+    if (r.relativeTo !in listOf("due_date", "start_date", "end_date")) return ReminderPreset.NONE
     return ReminderPreset.entries.firstOrNull { it.period == r.relativePeriod } ?: ReminderPreset.NONE
 }
 
@@ -42,10 +42,22 @@ fun firstReminderPreset(reminders: List<ApiReminder>): ReminderPreset {
  * The reminders after picking [preset] as the first one: the preset replaces
  * the first reminder, the rest stay. Without a date there are no reminders.
  */
-fun withFirstReminder(current: List<ApiReminder>, preset: ReminderPreset, hasDate: Boolean): List<ApiReminder> {
+fun withFirstReminder(current: List<ApiReminder>, preset: ReminderPreset, hasDate: Boolean, relativeTo: String = "due_date"): List<ApiReminder> {
     if (!hasDate) return emptyList()
     val extra = current.drop(1)
-    return listOfNotNull(preset.toReminder()) + extra
+    return listOfNotNull(preset.toReminder(relativeTo)) + extra
+}
+
+/**
+ * What a reminder of [task] is relative to: an event (a start-end range)
+ * reminds before its start, or its end with "Use end time for events", since
+ * its due date may be the end. Other tasks remind before their due date.
+ */
+fun reminderRelation(task: TaskEntity, endTime: Boolean = ScheduleSettings.showEndTime): String {
+    val s = task.startDate
+    val e = task.endDate
+    if (s == null || e == null || e <= s) return "due_date"
+    return if (endTime) "end_date" else "start_date"
 }
 
 /** A short label for a reminder, for the detail page. */
@@ -75,12 +87,18 @@ fun reminderTime(r: ApiReminder, task: TaskEntity): Long? {
 }
 
 /**
- * When the phone notifies about a task: at its reminders if it has any,
- * otherwise when it is due (9:00 for all-day tasks), as the app always did.
+ * When the phone notifies about a task: at its reminders if it has any.
+ * Otherwise at the default reminder: [leadMinutes] before its time (the start
+ * of an event, or its end with [endTime]); all-day tasks at 9:00 on the day.
  */
-fun notificationTimes(task: TaskEntity): List<Long> {
+fun notificationTimes(
+    task: TaskEntity,
+    leadMinutes: Int = ScheduleSettings.reminderLeadMinutes,
+    endTime: Boolean = ScheduleSettings.showEndTime,
+): List<Long> {
     val reminders = parseReminders(task.reminders)
     if (reminders.isNotEmpty()) return reminders.mapNotNull { reminderTime(it, task) }.sorted()
-    val due = task.dueDate ?: return emptyList()
-    return listOf(if (isAllDay(due)) due - (23 * 60 + 59 - 9 * 60) * 60_000L else due)
+    val at = shownTime(task, endTime) ?: return emptyList()
+    if (isAllDay(at)) return listOf(atTimeMillis(at.toLocalDate(), java.time.LocalTime.of(9, 0)))
+    return listOf(at - leadMinutes * 60_000L)
 }

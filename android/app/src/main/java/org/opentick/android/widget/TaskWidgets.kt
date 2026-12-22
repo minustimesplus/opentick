@@ -171,10 +171,11 @@ private fun TaskLine(context: Context, style: WidgetStyle, t: TaskEntity, depth:
         }
         Row(GlanceModifier.defaultWeight().fillMaxHeight().clickable(openTask(context, t.id)), verticalAlignment = Alignment.CenterVertically) {
             Text(t.title, GlanceModifier.defaultWeight(), style = TextStyle(color = style.text, fontSize = if (compact) 13.sp else 15.sp), maxLines = 1)
-            t.dueDate?.let { due ->
+            org.opentick.android.util.shownTime(t)?.let { at ->
+                val overdue = org.opentick.android.util.deadlineOf(t)?.let { isOverdue(it, now) } == true
                 Text(
-                    formatDue(due), GlanceModifier.padding(start = 8.dp, end = 12.dp),
-                    style = TextStyle(color = if (isOverdue(due, now)) style.red else style.tertiary, fontSize = 12.sp), maxLines = 1,
+                    formatDue(at), GlanceModifier.padding(start = 8.dp, end = 12.dp),
+                    style = TextStyle(color = if (overdue) style.red else style.tertiary, fontSize = 12.sp), maxLines = 1,
                 )
             } ?: Spacer(GlanceModifier.width(12.dp))
         }

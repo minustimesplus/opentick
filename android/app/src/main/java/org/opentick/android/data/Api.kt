@@ -165,6 +165,8 @@ data class ApiTask(
     @SerialName("repeat_rule") val repeatRule: String = "",
     @SerialName("related_tasks") val relatedTasks: Map<String, List<ApiRelated>?>? = null,
     @SerialName("is_favorite") val isFavorite: Boolean = false,
+    /** Deadline mode for this task; null follows the synced setting (Views.deadlineMode). */
+    @SerialName("deadline_mode") val deadlineMode: Boolean? = null,
     val reminders: List<ApiReminder>? = null,
     val assignees: List<ApiAssignee>? = null,
     val attachments: List<ApiAttachment>? = null,
@@ -781,6 +783,8 @@ fun TaskEntity.toApiFields(projectServerId: Long): JsonObject = buildJsonObject 
     put("repeat_rule", repeatRule)
     // Unknown on rows from before the app synced them: leave the server's value alone.
     isFavorite?.let { put("is_favorite", it) }
+    // Null goes back to following the setting (a merge patch removes the override).
+    put("deadline_mode", deadlineMode?.let { JsonPrimitive(it) } ?: JsonNull)
     reminders?.let { put("reminders", reminderArray(it)) }
 }
 

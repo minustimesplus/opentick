@@ -116,6 +116,22 @@ export interface Prefs {
 	webReminder: boolean
 	/** Repeat reminder notifications until the task is opened or completed. */
 	constantReminder: boolean
+	/**
+	 * Show, sort and notify about events (tasks with a time range) at their end
+	 * time instead of their start. Off by default.
+	 */
+	showEndTime: boolean
+	/**
+	 * Minutes before a task's time that it notifies when it has no reminders of
+	 * its own (0 = at the time). A task's own reminders override this.
+	 */
+	reminderLeadMinutes: number
+	/**
+	 * Deadline mode: Today, Tomorrow and Next 7 Days show every dated task that
+	 * isn't past due, since it can be worked on any day before its date. A task's
+	 * own deadline_mode overrides this.
+	 */
+	deadlineMode: boolean
 	features: Record<Feature, boolean>
 	/** Order of the view icons in the nav rail (keys), set by dragging them. Unknown or missing keys keep their default place. */
 	navOrder: string[]
@@ -209,6 +225,9 @@ const defaults: Prefs = {
 	focusGoalMinutes: 0,
 	webReminder: true,
 	constantReminder: false,
+	showEndTime: false,
+	reminderLeadMinutes: 0,
+	deadlineMode: false,
 	navOrder: [],
 	features: {calendar: true, matrix: true, habit: true, pomo: true, countdown: true, people: true, search: true, ai: true},
 	smartLists: {...smartListDefaults},

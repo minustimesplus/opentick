@@ -65,6 +65,12 @@ import java.util.Locale
 class DateDetail(
     val reminders: List<ApiReminder>,
     val repeat: RepeatSpec?,
+    /** What a picked reminder is relative to (util.reminderRelation): an event's start or end, else the due date. */
+    val reminderRelativeTo: String = "due_date",
+    /** The task's deadline mode as it applies (its own, else the setting); null hides the row. */
+    val deadlineMode: Boolean? = null,
+    /** Saves the deadline mode picked for the task. */
+    val onDeadlineMode: (Boolean) -> Unit = {},
     val onApply: (due: Long?, reminders: List<ApiReminder>, repeat: RepeatFields?) -> Unit,
 )
 

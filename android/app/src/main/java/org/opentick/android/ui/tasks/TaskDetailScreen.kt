@@ -220,12 +220,12 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 ) {
                     val c = when {
                         t.dueDate == null -> extra.textTertiary
-                        !t.done && isOverdue(t.dueDate) -> org.opentick.android.ui.theme.Overdue
+                        !t.done && org.opentick.android.util.deadlineOf(t)?.let { isOverdue(it) } == true -> org.opentick.android.ui.theme.Overdue
                         else -> Accent
                     }
                     Icon(Icons.Outlined.CalendarToday, null, tint = c, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(t.dueDate?.let { org.opentick.android.util.formatDueLong(it) } ?: "Date & Reminder", color = c, fontSize = 15.sp)
+                    Text(org.opentick.android.util.formatSchedule(t.dueDate, t.startDate, t.endDate) ?: "Date & Reminder", color = c, fontSize = 15.sp)
                     if (reminders.isNotEmpty()) {
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Outlined.Alarm, "Reminder", tint = c, modifier = Modifier.size(16.dp))
@@ -329,7 +329,13 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     if (showDate) {
         DueDateSheet(
             t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false },
-            detail = DateDetail(reminders, t.repeatSpec()) { due, rem, rep ->
+            detail = DateDetail(
+                reminders, t.repeatSpec(),
+                reminderRelativeTo = org.opentick.android.util.reminderRelation(t),
+                deadlineMode = org.opentick.android.util.isDeadlineMode(t),
+                // Stored only when it differs from the setting, so the task follows later changes of it.
+                onDeadlineMode = { on -> vm.update(taskId) { it.copy(deadlineMode = on.takeIf { v -> v != org.opentick.android.util.ScheduleSettings.deadlineMode }) } },
+            ) { due, rem, rep ->
                 vm.update(taskId) {
                     val r = rep ?: RepeatFields(it.repeatRule, it.repeatAfter, it.repeatMode)
                     it.copy(dueDate = due, reminders = encodeReminders(rem), repeatRule = r.rule, repeatAfter = r.after, repeatMode = r.mode)

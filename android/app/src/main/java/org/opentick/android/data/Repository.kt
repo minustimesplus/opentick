@@ -507,6 +507,7 @@ class Repository(
         repeatMode = r.repeatMode,
         repeatRule = r.repeatRule,
         isFavorite = r.isFavorite,
+        deadlineMode = r.deadlineMode,
         reminders = encodeReminders(r.reminders.orEmpty()),
         assignees = encodeAssignees(r.assignees.orEmpty()),
         parentServerId = r.relatedTasks?.get("parenttask")?.firstOrNull()?.id ?: local.parentServerId.takeIf { r.relatedTasks == null },

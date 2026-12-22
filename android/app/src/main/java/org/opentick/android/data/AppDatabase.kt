@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ProjectEntity::class, LabelEntity::class, TaskEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -20,7 +20,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "opentick.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         /** Folders (parent lists) and task time ranges for the calendar. */
@@ -41,6 +41,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN assignees TEXT NOT NULL DEFAULT ''")
                 // Subtasks synced before keep their parent.
                 db.execSQL("UPDATE tasks SET parentId = (SELECT p.id FROM tasks p WHERE p.serverId = tasks.parentServerId) WHERE parentServerId IS NOT NULL")
+            }
+        }
+
+        /** A task's own deadline mode; null follows the synced setting. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN deadlineMode INTEGER")
             }
         }
     }

@@ -87,7 +87,7 @@ fun TaskCheckbox(done: Boolean, priority: Int, onToggle: () -> Unit, modifier: M
 @Composable
 fun dueColor(task: TaskEntity): Color = when {
     task.done -> LocalExtra.current.textTertiary
-    task.dueDate != null && isOverdue(task.dueDate) -> Overdue
+    org.opentick.android.util.deadlineOf(task)?.let { isOverdue(it) } == true -> Overdue
     else -> Accent
 }
 
@@ -190,7 +190,7 @@ fun TaskRowContent(
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-            task.dueDate?.let { due -> Text(formatDue(due), fontSize = 13.sp, color = dueColor(task), maxLines = 1) }
+            org.opentick.android.util.shownTime(task)?.let { at -> Text(formatDue(at), fontSize = 13.sp, color = dueColor(task), maxLines = 1) }
             val icons = buildList {
                 if (task.isRepeating) add(Icons.Outlined.Repeat)
                 if (task.description.isNotBlank()) add(Icons.Outlined.Article)

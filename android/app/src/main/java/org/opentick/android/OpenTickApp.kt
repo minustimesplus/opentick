@@ -55,10 +55,13 @@ class OpenTickApp : Application(), Configuration.Provider {
 
         // Keep reminder alarms in step with the tasks.
         scope.launch {
-            combine(repo.allTasks, repo.allProjects) { tasks, projects -> tasks to projects }
+            combine(repo.allTasks, repo.allProjects, prefs.views) { tasks, projects, views -> Triple(tasks, projects, views) }
                 .debounce(500)
-                .collect { (tasks, projects) -> reminders.reschedule(tasks, projects) }
+                .collect { (tasks, projects, views) -> reminders.reschedule(tasks, projects, views) }
         }
+        // Settings shared with the web that change how tasks are dated (end time, deadline mode).
+        org.opentick.android.util.ScheduleSettings.update(prefs.views.value)
+        scope.launch { prefs.views.collect { org.opentick.android.util.ScheduleSettings.update(it) } }
 
         // Redraw the home screen widgets when what they show changes.
         scope.launch {

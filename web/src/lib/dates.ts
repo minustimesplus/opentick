@@ -267,6 +267,35 @@ export function moveSchedule(s: Schedule, newStart: Date, allDay: boolean): Sche
 	return schedulePatch(newStart, false)
 }
 
+/**
+ * The moment a task is shown, sorted and notified at: its date, which for an
+ * event (a time range) is the start, or the end with Settings > "Use end time
+ * for events".
+ */
+export function anchorTime(s: Schedule, showEndTime: boolean = prefs.showEndTime): Date {
+	return showEndTime && s.end ? s.end : s.date
+}
+
+/** When a task is due: the end of its range, else its date. */
+export function deadlineOf(s: Schedule): Date {
+	return s.end ?? s.date
+}
+
+/** Whether a task is in deadline mode: its own choice, else Settings. */
+export function isDeadlineMode(task: Pick<Task, 'deadline_mode'>, global: boolean = prefs.deadlineMode): boolean {
+	return task.deadline_mode ?? global
+}
+
+/**
+ * A deadline-mode task counts as something to do on every day up to its
+ * deadline: open, dated, and not due before `day`.
+ */
+export function deadlineOpenOn(task: Task, day: Date): boolean {
+	if (task.done || !isDeadlineMode(task)) return false
+	const s = getSchedule(task)
+	return !!s && dayDiff(deadlineOf(s), day) >= 0
+}
+
 export function isOverdue(task: Task, now = new Date()): boolean {
 	if (task.done) return false
 	const s = getSchedule(task)
@@ -279,8 +308,9 @@ export function isOverdue(task: Task, now = new Date()): boolean {
 export function taskDateLabel(task: Task, now = new Date()): string {
 	const s = getSchedule(task)
 	if (!s) return ''
-	if (!s.allDay && isSameDay(s.date, now)) return fmtTime(s.date)
-	return fmtRelativeDay(s.date, now)
+	const at = anchorTime(s)
+	if (!s.allDay && isSameDay(at, now)) return fmtTime(at)
+	return fmtRelativeDay(at, now)
 }
 
 /** Detailed label for the detail pane: "Tomorrow, 10:00 - 11:00". */

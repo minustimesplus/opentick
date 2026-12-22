@@ -275,6 +275,36 @@ func TestTask_Update(t *testing.T) {
 			"show_future_occurrences": true,
 		}, false)
 	})
+	t.Run("deadline mode can be set, kept and cleared", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		on := true
+		task := &Task{ID: 1, Title: "test", ProjectID: 1, DeadlineMode: &on}
+		require.NoError(t, task.Update(s, u))
+		require.NotNil(t, task.DeadlineMode)
+		assert.True(t, *task.DeadlineMode)
+
+		// A partial update of other fields leaves it alone.
+		task = &Task{ID: 1, Title: "renamed"}
+		require.NoError(t, task.UpdateColumns(s, u, []string{"title"}))
+		require.NotNil(t, task.DeadlineMode)
+		assert.True(t, *task.DeadlineMode)
+
+		off := false
+		task = &Task{ID: 1, DeadlineMode: &off}
+		require.NoError(t, task.UpdateColumns(s, u, []string{"deadline_mode"}))
+		require.NotNil(t, task.DeadlineMode)
+		assert.False(t, *task.DeadlineMode)
+
+		// A full update without it goes back to following the setting.
+		task = &Task{ID: 1, Title: "test", ProjectID: 1}
+		require.NoError(t, task.Update(s, u))
+		require.NoError(t, s.Commit())
+		assert.Nil(t, task.DeadlineMode)
+		db.AssertExists(t, "tasks", map[string]interface{}{"id": 1, "deadline_mode": nil}, false)
+	})
 	t.Run("hex color with leading #", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		s := db.NewSession()
