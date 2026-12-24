@@ -70,8 +70,40 @@ fun formatDueLong(ms: Long): String {
     return if (isAllDay(ms)) day else "$day, ${formatTime(ms)}"
 }
 
+/**
+ * Full schedule label with times and ranges, like the web app's scheduleLabel():
+ * "Today", "Today, 09:30", "Today, 09:30 - 10:30", "6 Nov - 8 Nov".
+ * A range is start/end; otherwise the due date (or start date) is used.
+ */
+fun formatSchedule(due: Long?, start: Long?, end: Long?): String? {
+    if (start != null && end != null && end > start) {
+        val s = start.toLocalDateTime()
+        val e = end.toLocalDateTime()
+        val allDay = s.hour == 0 && s.minute == 0 && isAllDay(end)
+        val day = formatDay(s.toLocalDate())
+        if (allDay) return if (e.toLocalDate() > s.toLocalDate()) "${formatDay(s.toLocalDate())} - ${formatDay(e.toLocalDate())}" else day
+        if (e.toLocalDate() == s.toLocalDate()) return "$day, ${formatTime(start)} - ${formatTime(end)}"
+        return "$day, ${formatTime(start)} - ${formatDay(e.toLocalDate())}, ${formatTime(end)}"
+    }
+    return (due ?: start)?.let { formatDueLong(it) }
+}
+
 enum class Section(val title: String) {
     OVERDUE("Overdue"), TODAY("Today"), TOMORROW("Tomorrow"), NEXT7("Next 7 Days"), LATER("Later"), NODATE("No Date")
+}
+
+/** A task's section by its shown time ([shownTime]); overdue counts from its deadline ([deadlineOf]). */
+fun sectionOf(t: org.opentick.android.data.TaskEntity): Section {
+    val shown = shownTime(t) ?: return Section.NODATE
+    val due = deadlineOf(t)
+    if (due != null && isOverdue(due)) return Section.OVERDUE
+    val diff = ChronoUnit.DAYS.between(today(), shown.toLocalDate())
+    return when {
+        diff <= 0L -> Section.TODAY
+        diff == 1L -> Section.TOMORROW
+        diff < 7 -> Section.NEXT7
+        else -> Section.LATER
+    }
 }
 
 fun sectionOf(dueDate: Long?): Section {

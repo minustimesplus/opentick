@@ -3,7 +3,7 @@ import {computed, reactive, ref, shallowRef, watch} from 'vue'
 import {api, ApiError, fetchAll, getToken, onUnauthorized, setToken, type Paginated} from '@/api/client'
 import {checkConnection, clearOfflineData, onReconnect, remapIds} from '@/api/offline'
 import type {AppNotification, Attachment, CurrentUser, Label, Project, ProjectInvitation, RelationKind, Task, User, UserSettings} from '@/api/types'
-import {addDays, dayDiff, getSchedule, isOverdue, startOfDay} from '@/lib/dates'
+import {addDays, anchorTime, dayDiff, deadlineOpenOn, getSchedule, isOverdue, startOfDay} from '@/lib/dates'
 import {prefs} from '@/lib/prefs'
 import {splitEmoji} from '@/lib/tasks'
 import {toast} from '@/lib/toast'
@@ -378,25 +378,29 @@ export const useData = defineStore('data', () => {
 	const allTasks = computed(() => [...tasks.values()])
 	const openTasks = computed(() => allTasks.value.filter(t => !t.done && projectMap.value.has(t.project_id)))
 
+	// Deadline mode (Settings, or the task's own deadline_mode) also puts a task
+	// in these lists on every day up to its deadline, not only on its date.
+
 	function isToday(t: Task, now = new Date()) {
 		const s = getSchedule(t)
 		if (!s) return false
-		return dayDiff(s.date, now) === 0 || (s.end != null && s.start <= now && s.end >= startOfDay(now)) || isOverdue(t, now)
+		return dayDiff(anchorTime(s), now) === 0 || (s.end != null && s.start <= now && s.end >= startOfDay(now)) || isOverdue(t, now)
+			|| deadlineOpenOn(t, now)
 	}
 
 	function inNext7(t: Task, now = new Date()) {
 		const s = getSchedule(t)
 		if (!s) return false
-		return dayDiff(s.date, now) < 7
+		return dayDiff(anchorTime(s), now) < 7 || deadlineOpenOn(t, now)
 	}
 
 	/** Scheduled for tomorrow, or a multi-day task that is still running tomorrow. */
 	function isTomorrow(t: Task, now = new Date()) {
 		const s = getSchedule(t)
 		if (!s) return false
-		if (dayDiff(s.date, now) === 1) return true
+		if (dayDiff(anchorTime(s), now) === 1) return true
 		const from = addDays(startOfDay(now), 1)
-		return s.end != null && s.start < addDays(from, 1) && s.end >= from
+		return (s.end != null && s.start < addDays(from, 1) && s.end >= from) || deadlineOpenOn(t, from)
 	}
 
 	function isAssignedToMe(t: Task) {

@@ -47,21 +47,19 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, path.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
         val task = room.tasks().get(1)!!
         assertEquals("Written offline", task.title)
         assertEquals(true, task.dirty)
         assertNull(task.startDate)
-        assertEquals(emptyList<Long>(), task.reminderTimes)
         assertNull(room.projects().get(1)!!.parentServerId)
         room.close()
     }
 
     @Test
-    fun migratesTwoToThree() = runBlocking {
+    fun migratesTwoToThreeKeepingSubtasks() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
-        val path = ctx.getDatabasePath("migration-test-2-3.db").apply { parentFile?.mkdirs(); delete() }
-
+        val path = ctx.getDatabasePath("migration-test-3.db").apply { parentFile?.mkdirs(); delete() }
         val schema = Json.parseToJsonElement(File("schemas/org.opentick.android.data.AppDatabase/2.json").readText()).jsonObject["database"]!!.jsonObject
         SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
             for (e in schema["entities"]!!.jsonArray) {
@@ -72,19 +70,21 @@ class MigrationTest {
                 }
             }
             for (q in schema["setupQueries"]!!.jsonArray) db.execSQL(q.jsonPrimitive.content)
-            db.execSQL("INSERT INTO projects (id, serverId, title, hexColor, position, isInbox, isFavorite, parentServerId, dirty, deleted, version) VALUES (1, 7, 'Inbox', '', 0, 1, 0, NULL, 0, 0, 0)")
-            db.execSQL(
-                "INSERT INTO tasks (id, serverId, projectId, title, description, done, doneAt, wontDo, dueDate, startDate, endDate, priority, labelIds, syncedLabelServerIds, repeatAfter, repeatMode, repeatRule, parentServerId, created, updated, dirty, deleted, version) " +
-                    "VALUES (1, 42, 1, 'Synced before reminders', '', 0, NULL, 0, NULL, NULL, NULL, 0, '', '', 0, 0, '', NULL, 0, 0, 0, 0, 0)",
-            )
+            db.execSQL("INSERT INTO projects (id, serverId, title, hexColor, position, isInbox, isFavorite, dirty, deleted, version) VALUES (1, 7, 'Inbox', '', 0, 1, 0, 0, 0, 0)")
+            val cols = "(id, serverId, projectId, title, description, done, wontDo, priority, labelIds, syncedLabelServerIds, repeatAfter, repeatMode, repeatRule, parentServerId, created, updated, dirty, deleted, version)"
+            db.execSQL("INSERT INTO tasks $cols VALUES (1, 50, 1, 'Parent', '', 0, 0, 0, '', '', 0, 0, '', NULL, 0, 0, 0, 0, 0)")
+            db.execSQL("INSERT INTO tasks $cols VALUES (2, 51, 1, 'Child', '', 0, 0, 0, '', '', 0, 0, '', 50, 0, 0, 1, 0, 0)")
             db.version = 2
         }
-
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, path.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).allowMainThreadQueries().build()
-        val task = room.tasks().get(1)!!
-        assertEquals("Synced before reminders", task.title)
-        assertEquals(emptyList<Long>(), task.reminderTimes)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
+        val child = room.tasks().get(2)!!
+        assertEquals(1L, child.parentId)
+        assertNull(child.isFavorite) // unknown until the next sync: a push leaves the server's pin alone
+        assertNull(child.reminders)
+        assertEquals("", child.assignees)
+        assertNull(child.deadlineMode) // follows the synced setting
+        assertNull(room.tasks().get(1)!!.parentId)
         room.close()
     }
 }

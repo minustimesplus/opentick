@@ -8,6 +8,7 @@ import {ref} from 'vue'
 import type {Task} from '@/api/types'
 import {router} from '@/router'
 import {useData} from '@/stores/data'
+import {anchorTime, getSchedule, MINUTE} from './dates'
 import {desktop} from './desktop'
 import {t} from './i18n'
 import {prefs} from './prefs'
@@ -91,6 +92,46 @@ export function remindersBetween(task: Task, from: number, to: number): number[]
 	return due
 }
 
+/** Settings > Notifications > Default reminder: minutes before a task's time. */
+export const LEAD_OPTIONS = [0, 5, 10, 15, 30, 60, 120, 1440] as const
+
+/** "At the time" / "10 minutes early" / "1 day early", for a lead in minutes. */
+export function leadLabel(minutes: number): string {
+	if (minutes <= 0) return t('remOnTime')
+	if (minutes % 1440 === 0) return t('leadDays', {count: minutes / 1440})
+	if (minutes % 60 === 0) return t('leadHours', {count: minutes / 60})
+	return t('leadMinutes', {count: minutes})
+}
+
+/** Hour all-day tasks without reminders notify at, like the Android app. */
+const ALL_DAY_HOUR = 9
+
+/**
+ * When a task without reminders of its own notifies: `lead` minutes before
+ * its time (the start of an event, or its end with "Use end time for
+ * events"); all-day tasks at 9:00 on the day. Null for undated tasks and
+ * tasks with their own reminders, which override this.
+ */
+export function defaultReminderAt(task: Task, lead: number = prefs.reminderLeadMinutes, showEndTime: boolean = prefs.showEndTime): number | null {
+	if (task.reminders?.length) return null
+	const s = getSchedule(task)
+	if (!s) return null
+	if (s.allDay) {
+		const day = new Date(anchorTime(s, showEndTime))
+		day.setHours(ALL_DAY_HOUR, 0, 0, 0)
+		return day.getTime()
+	}
+	return anchorTime(s, showEndTime).getTime() - lead * MINUTE
+}
+
+/** All notification times of a task that fall in (from, to]: its reminders, else the default one. */
+export function notificationsBetween(task: Task, from: number, to: number): number[] {
+	const due = remindersBetween(task, from, to)
+	const at = defaultReminderAt(task)
+	if (at !== null && at > from && at <= to) due.push(at)
+	return due
+}
+
 interface Constant {
 	taskId: number
 	at: number
@@ -134,7 +175,7 @@ export function startReminderNotifier(): () => void {
 		for (const [tag, c] of constant) {
 			const task = data.tasks.get(c.taskId)
 			// Dealt with: done, deleted, or the reminder was moved.
-			if (!prefs.webReminder || !prefs.constantReminder || !task || task.done || !task.reminders?.some(r => r.reminder && Date.parse(r.reminder) === c.at)) {
+			if (!prefs.webReminder || !prefs.constantReminder || !task || task.done || !(task.reminders?.some(r => r.reminder && Date.parse(r.reminder) === c.at) || defaultReminderAt(task) === c.at)) {
 				stopConstant(tag)
 				continue
 			}
@@ -180,7 +221,7 @@ export function startReminderNotifier(): () => void {
 		if (data.authed && data.loaded && canNotify()) {
 			if (prefs.webReminder) {
 				for (const task of data.openTasks) {
-					for (const at of remindersBetween(task, last, now)) remind(task, at)
+					for (const at of notificationsBetween(task, last, now)) remind(task, at)
 				}
 			}
 			repeatConstant(now)

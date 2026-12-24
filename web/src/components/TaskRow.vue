@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
-import {AlarmClock, AlignLeft, ChevronDown, ChevronRight, MessageSquare, Paperclip, Repeat} from 'lucide-vue-next'
+import {AlarmClock, AlignLeft, ChevronDown, ChevronRight, ListChecks, ListTree, MessageSquare, Paperclip, Repeat} from 'lucide-vue-next'
 import TaskCheckbox from './TaskCheckbox.vue'
 import PersonAvatar from './PersonAvatar.vue'
 import AgentBadge from './AgentBadge.vue'
@@ -12,6 +12,7 @@ import {prefs} from '@/lib/prefs'
 import {openTaskMenu, ui, type DropZone} from '@/lib/ui'
 import {isMobile} from '@/lib/viewport'
 import {t} from '@/lib/i18n'
+import {checklistProgress, descriptionPreview} from '@/lib/listGrouping'
 
 const props = withDefaults(defineProps<{
 	task: Task
@@ -27,8 +28,10 @@ const props = withDefaults(defineProps<{
 	droppable?: boolean
 	/** Whether dropping before/after reorders; nesting works regardless. */
 	reorderable?: boolean
+	/** "Show Details": a description preview and subtask/checklist progress under the title. */
+	details?: boolean
 }>(), {showList: false, depth: 0, childCount: 0, expanded: true})
-const emit = defineEmits<{select: [number], toggle: [number], drop: [dragged: number, target: number, zone: DropZone]}>()
+const emit = defineEmits<{select: [id: number, e?: MouseEvent], toggle: [number], drop: [dragged: number, target: number, zone: DropZone]}>()
 const data = useData()
 
 const project = computed(() => data.project(props.task.project_id))
@@ -42,6 +45,15 @@ const listBar = computed(() => prefs.listColor && hasColor(project.value) ? proj
 const dateLabel = computed(() => taskDateLabel(props.task))
 const overdue = computed(() => isOverdue(props.task))
 const hasDescription = computed(() => !!props.task.description && props.task.description.replace(/<[^>]*>/g, '').trim() !== '')
+
+const preview = computed(() => props.details ? descriptionPreview(props.task.description) : '')
+const checklist = computed(() => props.details ? checklistProgress(props.task.description) : {done: 0, total: 0})
+const subtasks = computed(() => {
+	if (!props.details) return {done: 0, total: 0}
+	const kids = data.subtasksOf(props.task.id)
+	return {done: kids.filter(k => k.done).length, total: kids.length}
+})
+const showDetailLine = computed(() => !!(preview.value || checklist.value.total || subtasks.value.total))
 
 const zone = ref<DropZone | null>(null)
 
@@ -77,11 +89,11 @@ function onDragStart(e: DragEvent) {
 <template>
 	<div
 		class="row"
-		:class="{selected, done: task.done, 'wont-do': task.done && task.wont_do, compact}"
+		:class="{selected, done: task.done, 'wont-do': task.done && task.wont_do, compact, detailed: details && showDetailLine}"
 		:style="depth ? {paddingLeft: `${16 + depth * 28}px`} : undefined"
 		:draggable="!isMobile"
 		:data-task-id="task.id"
-		@click="emit('select', task.id)"
+		@click="emit('select', task.id, $event)"
 		@mouseenter="ui.hoverTaskId = task.id"
 		@mouseleave="ui.hoverTaskId === task.id && (ui.hoverTaskId = null)"
 		@contextmenu="openTaskMenu(task.id, $event)"
@@ -99,6 +111,11 @@ function onDragStart(e: DragEvent) {
 		<TaskCheckbox :done="task.done" :wont-do="task.wont_do" :priority="task.priority" @toggle="data.toggleDone(task.id)" />
 		<div class="title-wrap">
 			<span class="title">{{ task.title || '—' }}</span>
+			<div v-if="details && showDetailLine" class="details">
+				<span v-if="subtasks.total" class="progress" :title="t('subtasks')"><ListTree :size="12" /> {{ subtasks.done }}/{{ subtasks.total }}</span>
+				<span v-if="checklist.total" class="progress" :title="t('mdChecklist')"><ListChecks :size="12" /> {{ checklist.done }}/{{ checklist.total }}</span>
+				<span v-if="preview" class="preview">{{ preview }}</span>
+			</div>
 		</div>
 		<span v-if="childCount && !expanded" class="sub-count">{{ childCount }}</span>
 		<div class="meta">
@@ -223,6 +240,44 @@ function onDragStart(e: DragEvent) {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-size: 15px;
+}
+
+.row.detailed {
+	padding-top: 8px;
+	padding-bottom: 8px;
+	align-items: flex-start;
+}
+
+.row.detailed :deep(.cb),
+.row.detailed .meta {
+	margin-top: 2px;
+}
+
+.details {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin-top: 2px;
+	font-size: 12.5px;
+	line-height: 1.4;
+	color: var(--text-3);
+}
+
+.progress {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.preview {
+	min-width: 0;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow-wrap: anywhere;
 }
 
 .done .title {

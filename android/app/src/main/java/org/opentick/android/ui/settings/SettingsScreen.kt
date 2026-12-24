@@ -255,10 +255,25 @@ fun AppearanceSettings(vm: MainViewModel) {
 @Composable
 fun DateTimeSettings(vm: MainViewModel) {
     val week by vm.prefs.weekStart.collectAsState()
+    // Synced with the web and desktop apps (Settings > Date & Time there).
+    val views by vm.views.collectAsState()
     SettingsPage("Date & Time", vm::back) {
         Label("Start week on")
         SettingsCard {
             for ((v, name) in listOf(0 to "System Default", 6 to "Saturday", 7 to "Sunday", 1 to "Monday")) RadioRow(name, week == v) { vm.prefs.setWeekStart(v) }
+        }
+        Label("Tasks")
+        SettingsCard {
+            SwitchRow(
+                "Use end time for events",
+                "Show, sort and notify about events (tasks with a start and end time) at their end time instead of their start.",
+                views.showEndTime,
+            ) { on -> vm.updateViews { it.withShowEndTime(on) } }
+            SwitchRow(
+                "Deadline mode",
+                "Today, Tomorrow and Next 7 Days also show tasks due later, until they're past due. Each task can be set the other way in its date sheet.",
+                views.deadlineMode,
+            ) { on -> vm.updateViews { it.withDeadlineMode(on) } }
         }
     }
 }
@@ -266,10 +281,19 @@ fun DateTimeSettings(vm: MainViewModel) {
 @Composable
 fun NotificationSettings(vm: MainViewModel) {
     var reminders by remember { mutableStateOf(vm.prefs.remindersEnabled) }
+    val views by vm.views.collectAsState()
     SettingsPage("Sounds & Notifications", vm::back) {
         SettingsCard {
-            SwitchRow("Task reminders", "Notify at a task's reminders, or at its due time when it has none. All-day tasks remind at 9:00.", reminders) {
+            SwitchRow("Task reminders", "Notify at a task's reminders, or when it has none at the default reminder. All-day tasks remind at 9:00.", reminders) {
                 reminders = it; vm.prefs.remindersEnabled = it; vm.sync()
+            }
+        }
+        // Synced with the web and desktop apps (Settings > Notifications there).
+        Label("Default reminder")
+        SettingsCard {
+            val lead = views.reminderLeadMinutes
+            for (m in (org.opentick.android.util.LEAD_OPTIONS + lead).distinct().sorted()) {
+                RadioRow(org.opentick.android.util.leadLabel(m), lead == m) { vm.updateViews { it.withReminderLeadMinutes(m) } }
             }
         }
     }
@@ -289,7 +313,7 @@ fun PomoSettings(vm: MainViewModel) {
 
 /** Smart lists the phone has, by web key (web Settings > Smart List). */
 private val PHONE_SMART_LISTS = listOf(
-    "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "inbox" to "Inbox",
+    "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "assigned" to "Assigned to Me", "inbox" to "Inbox",
     "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
 )
 
@@ -318,7 +342,7 @@ fun GeneralSettings(vm: MainViewModel) {
             }
         }
         Text(
-            "Shared with the web and desktop apps. Summary, Filters and Assigned to Me are set there.",
+            "Shared with the web and desktop apps. Summary and saved filters are set there.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
     }

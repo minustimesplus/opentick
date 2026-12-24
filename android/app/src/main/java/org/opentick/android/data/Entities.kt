@@ -1,5 +1,6 @@
 package org.opentick.android.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -57,12 +58,6 @@ data class TaskEntity(
     /** Scheduled time range from the server; the calendar draws these as blocks. */
     val startDate: Long? = null,
     val endDate: Long? = null,
-    /**
-     * The task's reminders from the server, as epoch millis joined by commas.
-     * The app only reads them: they are set on the web, and drive the local
-     * notifications in org.opentick.android.reminders.
-     */
-    val reminders: String = "",
     /** Vikunja 0-5; the app shows 0 none, 1 low, 2 medium, 3+ high. */
     val priority: Int = 0,
     /** Local label ids, comma separated. */
@@ -72,7 +67,18 @@ data class TaskEntity(
     val repeatAfter: Long = 0,
     val repeatMode: Int = 0,
     val repeatRule: String = "",
+    /** The parent task on the server at the last sync; [parentId] is the one the app shows and edits. */
     val parentServerId: Long? = null,
+    /** Local id of the parent task (subtasks). Pushed as a subtask relation on sync. */
+    val parentId: Long? = null,
+    /** Pinned (the server's is_favorite). Null on rows from before pins were synced, so a push leaves the server's value alone. */
+    val isFavorite: Boolean? = null,
+    /** Deadline mode for this task (the server's deadline_mode); null follows the synced setting. */
+    val deadlineMode: Boolean? = null,
+    /** The task's reminders as the server's JSON list ([ApiReminder]); null if unknown (not sent on push). */
+    val reminders: String? = null,
+    /** Assigned users as JSON ([ApiAssignee]); read from the server, changed online only. */
+    @ColumnInfo(defaultValue = "") val assignees: String = "",
     val created: Long = System.currentTimeMillis(),
     val updated: Long = System.currentTimeMillis(),
     val dirty: Boolean = false,
@@ -80,8 +86,8 @@ data class TaskEntity(
     val version: Int = 0,
 ) {
     val labelIdList: List<Long> get() = parseIds(labelIds)
-    val reminderTimes: List<Long> get() = parseIds(reminders)
     val isRepeating: Boolean get() = repeatAfter > 0 || repeatRule.isNotBlank() || repeatMode == 1
+    val pinned: Boolean get() = isFavorite == true
 }
 
 fun parseIds(s: String): List<Long> = s.split(',').mapNotNull { it.trim().toLongOrNull() }

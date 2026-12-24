@@ -37,7 +37,7 @@ func SetupTests() {
 	tables = append(tables, GetTables()...)
 	tables = append(tables, notifications.GetTables()...)
 
-	err = x.Sync2(tables...)
+	err = db.SyncTestTables(x, tables...)
 	if err != nil {
 		log.Fatal(err)
 	}

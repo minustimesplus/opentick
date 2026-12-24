@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,10 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -44,7 +49,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -82,7 +89,33 @@ import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.priorityColor
 import org.opentick.android.util.formatDue
+import org.opentick.android.data.encodeReminders
+import org.opentick.android.data.parseReminders
+import org.opentick.android.ui.components.DateDetail
+import org.opentick.android.ui.components.MarkdownText
+import org.opentick.android.util.RepeatFields
+import org.opentick.android.util.describeRepeat
+import org.opentick.android.util.reminderLabel
+import org.opentick.android.util.repeatSpec
+import org.opentick.android.util.toLocalDate
+import org.opentick.android.util.toggleCheck
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.SubdirectoryArrowLeft
+import androidx.compose.ui.focus.focusRequester
 import org.opentick.android.util.isOverdue
+
+/** The server-only parts of a task that open from the ⋮ menu instead of crowding the page. */
+private enum class DetailSheet(val title: String, val icon: ImageVector) {
+    ASSIGNEES("Assignees", Icons.Outlined.PersonAdd),
+    ATTACHMENTS("Attachments", Icons.Outlined.AttachFile),
+    COMMENTS("Comments", Icons.AutoMirrored.Outlined.Comment),
+}
+
+@Composable
+private fun SectionHeaderSmall(title: String) {
+    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = LocalExtra.current.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 14.dp))
+}
 
 /** Full screen task editor, like TickTick's task detail page. Edits save as you type. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, FlowPreview::class)
@@ -99,7 +132,13 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     var showList by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // Assignees, attachments and comments open from the ⋮ menu in a sheet.
+    var extraSheet by remember { mutableStateOf<DetailSheet?>(null) }
+    // The description shows as Markdown; tap it to edit the text.
+    var editingDesc by remember(taskId) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val attachments by vm.extras.attachments.collectAsState()
+    val comments by vm.extras.comments.collectAsState()
 
     BackHandler(onBack = onClose)
 
@@ -109,6 +148,8 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
         title = t.title
         desc = t.description
     }
+    // Comments and attachments live on the server.
+    LaunchedEffect(taskId) { vm.extras.loadDetail(taskId) }
     LaunchedEffect(taskId) {
         androidx.compose.runtime.snapshotFlow { title to desc }.drop(1).debounce(400).collect { (ti, de) ->
             if (ti != null && de != null) vm.update(taskId) { it.copy(title = ti, description = de) }
@@ -123,6 +164,7 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
     }
     val project = data.projectMap[t.projectId]
     val tagTitles = t.labelIdList.mapNotNull { data.labelMap[it]?.title }
+    val reminders = remember(t.reminders) { parseReminders(t.reminders) }
 
     Scaffold(
         containerColor = extra.card,
@@ -143,10 +185,29 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = extra.card) {
+                            if (mode == org.opentick.android.data.AccountMode.SERVER) {
+                                val counts = mapOf(
+                                    DetailSheet.ASSIGNEES to assigneesOf(t).size,
+                                    DetailSheet.ATTACHMENTS to attachments.items.size,
+                                    DetailSheet.COMMENTS to comments.items.size,
+                                )
+                                for (s in DetailSheet.entries) DropdownMenuItem(
+                                    text = { Text(s.title) },
+                                    leadingIcon = { Icon(s.icon, null) },
+                                    trailingIcon = { counts[s]?.takeIf { it > 0 }?.let { Text(it.toString(), color = extra.textTertiary) } },
+                                    onClick = { menu = false; extraSheet = s },
+                                )
+                                HorizontalDivider(color = extra.divider)
+                            }
                             DropdownMenuItem(
                                 text = { Text(if (t.wontDo) "Reopen" else "Won't do") },
                                 leadingIcon = { Icon(Icons.Outlined.DoNotDisturbOn, null) },
                                 onClick = { menu = false; vm.toggleWontDo(t) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (t.pinned) "Unpin" else "Pin") },
+                                leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+                                onClick = { menu = false; vm.update(taskId) { it.copy(isFavorite = !it.pinned) } },
                             )
                             DropdownMenuItem(
                                 text = { Text("Duplicate") },
@@ -181,8 +242,24 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 },
             )
         },
+        // Tags and subtasks stay at the bottom of the screen, above the keyboard.
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().background(extra.card).navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = extra.divider)
+                Box(Modifier.fillMaxWidth().clickable { showTags = true }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Outlined.Sell, "Tags", tint = extra.textTertiary, modifier = Modifier.size(18.dp))
+                        if (tagTitles.isEmpty()) Text("Add tags", fontSize = 13.sp, color = extra.textTertiary)
+                        for (id in t.labelIdList) data.labelMap[id]?.let { LabelChip(it) }
+                    }
+                    LabelMenu(showTags, data.labels, tagTitles, { vm.setLabels(taskId, it) }, { showTags = false })
+                }
+                SubtaskAddRow(vm, t)
+                Spacer(Modifier.size(4.dp))
+            }
+        },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TaskCheckbox(t.done, t.priority, { vm.toggleDone(t) }, wontDo = t.wontDo)
                 Row(
@@ -191,12 +268,16 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 ) {
                     val c = when {
                         t.dueDate == null -> extra.textTertiary
-                        !t.done && isOverdue(t.dueDate) -> org.opentick.android.ui.theme.Overdue
+                        !t.done && org.opentick.android.util.deadlineOf(t)?.let { isOverdue(it) } == true -> org.opentick.android.ui.theme.Overdue
                         else -> Accent
                     }
                     Icon(Icons.Outlined.CalendarToday, null, tint = c, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(t.dueDate?.let { org.opentick.android.util.formatDueLong(it) } ?: "Date & Reminder", color = c, fontSize = 15.sp)
+                    Text(org.opentick.android.util.formatSchedule(t.dueDate, t.startDate, t.endDate) ?: "Date & Reminder", color = c, fontSize = 15.sp)
+                    if (reminders.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Outlined.Alarm, "Reminder", tint = c, modifier = Modifier.size(16.dp))
+                    }
                     if (t.isRepeating) {
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Outlined.Repeat, "Repeats", tint = c, modifier = Modifier.size(16.dp))
@@ -211,6 +292,17 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 }
             }
             HorizontalDivider(color = extra.divider)
+            // A subtask links back to its parent.
+            t.parentId?.let { pid -> data.tasks.firstOrNull { it.id == pid && !it.deleted } }?.let { parent ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openTaskId.value = parent.id }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.SubdirectoryArrowLeft, null, tint = extra.textTertiary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(parent.title.ifBlank { "Untitled" }, fontSize = 13.sp, color = extra.textSecondary, maxLines = 1)
+                }
+            }
             val plain = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -223,29 +315,38 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 colors = plain,
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextField(
-                value = desc ?: t.description,
-                onValueChange = { desc = it },
-                placeholder = { Text("Description", color = extra.textTertiary) },
-                colors = plain,
-                textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, lineHeight = 22.sp),
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 4,
-            )
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { showTags = true }) {
-                    Icon(Icons.Outlined.Sell, "Tags", tint = extra.textTertiary, modifier = Modifier.size(18.dp))
-                    if (tagTitles.isEmpty()) Text("Add tags", fontSize = 13.sp, color = extra.textTertiary)
-                    for (id in t.labelIdList) data.labelMap[id]?.let { LabelChip(it) }
-                }
-                LabelMenu(showTags, data.labels, tagTitles, { vm.setLabels(taskId, it) }, { showTags = false })
-            }
-            if (t.isRepeating) {
-                Text(
-                    "Repeats. Completing it moves it to the next date once synced.",
-                    fontSize = 12.sp, color = extra.textTertiary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            val text = desc ?: t.description
+            if (editingDesc || text.isBlank()) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                TextField(
+                    value = text,
+                    onValueChange = { desc = it },
+                    placeholder = { Text("Description", color = extra.textTertiary) },
+                    colors = plain,
+                    textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, lineHeight = 22.sp),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    minLines = 4,
+                )
+                LaunchedEffect(editingDesc) { if (editingDesc) runCatching { focus.requestFocus() } }
+            } else {
+                MarkdownText(
+                    text,
+                    Modifier.fillMaxWidth().clickable { editingDesc = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    onToggleCheck = { line -> desc = toggleCheck(text, line) },
                 )
             }
+            if (t.isRepeating || reminders.isNotEmpty()) {
+                val anchor = t.dueDate?.toLocalDate()
+                Text(
+                    listOfNotNull(
+                        reminders.takeIf { it.isNotEmpty() }?.joinToString(", ") { reminderLabel(it) }?.let { "Reminder: $it" },
+                        t.repeatSpec()?.let { "Repeats ${describeRepeat(it, anchor).replaceFirstChar { c -> c.lowercase() }}. Completing it moves it to the next date once synced." },
+                    ).joinToString("\n"),
+                    fontSize = 12.sp, color = extra.textTertiary,
+                    modifier = Modifier.clickable { showDate = true }.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            SubtaskSection(vm, t, data)
             Spacer(Modifier.size(24.dp))
             Text(
                 when {
@@ -259,7 +360,42 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
         }
     }
 
+    extraSheet?.let { sheet ->
+        ModalBottomSheet(
+            onDismissRequest = { extraSheet = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = extra.card,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
+                when (sheet) {
+                    DetailSheet.ASSIGNEES -> {
+                        SectionHeaderSmall("Assignees")
+                        AssigneeSection(vm, t, data)
+                    }
+                    DetailSheet.ATTACHMENTS -> AttachmentSection(vm, t)
+                    DetailSheet.COMMENTS -> CommentSection(vm, t)
+                }
+            }
+        }
+    }
+
     if (showDate) {
-        DueDateSheet(t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false }, repeatLabel = if (t.isRepeating) "Repeats" else null)
+        DueDateSheet(
+            t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false },
+            detail = DateDetail(
+                reminders, t.repeatSpec(),
+                reminderRelativeTo = org.opentick.android.util.reminderRelation(t),
+                deadlineMode = org.opentick.android.util.isDeadlineMode(t),
+                // Stored only when it differs from the setting, so the task follows later changes of it.
+                onDeadlineMode = { on -> vm.update(taskId) { it.copy(deadlineMode = on.takeIf { v -> v != org.opentick.android.util.ScheduleSettings.deadlineMode }) } },
+            ) { due, rem, rep ->
+                vm.update(taskId) {
+                    val r = rep ?: RepeatFields(it.repeatRule, it.repeatAfter, it.repeatMode)
+                    it.copy(dueDate = due, reminders = encodeReminders(rem), repeatRule = r.rule, repeatAfter = r.after, repeatMode = r.mode)
+                }
+                showDate = false
+            },
+        )
     }
 }

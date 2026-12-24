@@ -15,7 +15,11 @@ export const SYNCED_KEYS = [
 	'matrixShowDone',
 	'matrixView',
 	'matrixOrder',
+	'matrixRules',
 	'listSort',
+	'listSortDesc',
+	'listGroup',
+	'listShowDetails',
 	'listShowCompleted',
 	'listView',
 	'timelineScale',
@@ -25,6 +29,9 @@ export const SYNCED_KEYS = [
 	'calendarHidden',
 	'calendarHiddenSubs',
 	'calendarShowWeekends',
+	'showEndTime',
+	'reminderLeadMinutes',
+	'deadlineMode',
 ] as const
 
 export type SyncedKey = typeof SYNCED_KEYS[number]

@@ -359,11 +359,48 @@ func (Test) Coverage(ctx context.Context) error {
 	return runAndStreamOutput(ctx, "go", "tool", "cover", "-html=cover.out", "-o", "cover.html")
 }
 
-// Web runs the web tests
+// webTestShardPattern returns a -run pattern matching every n-th web test, for a shard like "1/3".
+func webTestShardPattern(ctx context.Context, shard string) (string, error) {
+	var index, total int
+	if _, err := fmt.Sscanf(shard, "%d/%d", &index, &total); err != nil || index < 1 || index > total {
+		return "", fmt.Errorf("invalid WEB_TEST_SHARD %q, expected something like 1/3", shard)
+	}
+
+	out, err := exec.CommandContext(ctx, "go", "test", "-list", ".", "./pkg/webtests").Output()
+	if err != nil {
+		return "", fmt.Errorf("could not list web tests: %w", err)
+	}
+
+	var tests []string
+	seen := 0
+	for _, line := range strings.Split(string(out), "\n") {
+		if !strings.HasPrefix(line, "Test") {
+			continue
+		}
+		if seen%total == index-1 {
+			tests = append(tests, line)
+		}
+		seen++
+	}
+	if len(tests) == 0 {
+		return "", fmt.Errorf("no web tests in shard %s", shard)
+	}
+	return "^(" + strings.Join(tests, "|") + ")$", nil
+}
+
+// Web runs the web tests. Set WEB_TEST_SHARD, e.g. to 1/3, to only run a part of them.
 func (Test) Web(ctx context.Context) error {
 	mg.Deps(initVars, ensureFrontendDistExists)
-	// We run everything sequentially and not in parallel to prevent issues with real test databases
-	args := []string{"test", goDetectVerboseFlag(), "-p", "1", "-timeout", "45m", "./pkg/webtests"}
+	// Only one package, so there is nothing to run in parallel and no need for "-p 1", which slows down compiling
+	args := []string{"test", goDetectVerboseFlag(), "-timeout", "45m"}
+	if shard := os.Getenv("WEB_TEST_SHARD"); shard != "" {
+		run, err := webTestShardPattern(ctx, shard)
+		if err != nil {
+			return err
+		}
+		args = append(args, "-run", run)
+	}
+	args = append(args, "./pkg/webtests")
 	return runAndStreamOutput(ctx, "go", args...)
 }
 

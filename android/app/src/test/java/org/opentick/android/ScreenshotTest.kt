@@ -3,6 +3,7 @@ package org.opentick.android
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -146,10 +147,14 @@ class ScreenshotTest {
             compose.onNodeWithContentDescription("Eisenhower Matrix").performClick()
             compose.onNodeWithContentDescription("Quadrant I options").performClick()
             shot("10_matrix_quadrant_menu")
-            compose.onNodeWithText("List").performClick()
-            shot("11_matrix_grouped_by_list")
+            compose.onNodeWithText("Group & Sort").performClick()
+            compose.onAllNodesWithText("Priority").onFirst().performClick()
+            shot("11_matrix_group_sort")
+            compose.onNodeWithText("Done").performClick()
             compose.onNodeWithContentDescription("Edit matrix").performClick()
             shot("12_matrix_edit")
+            compose.onNodeWithContentDescription("Edit quadrant I").performClick()
+            shot("12b_matrix_edit_quadrant")
             compose.onNodeWithText("Done").performClick()
             compose.onNodeWithText("Email thesis advisor").performTouchInput { longClick() }
             shot("13_task_actions")

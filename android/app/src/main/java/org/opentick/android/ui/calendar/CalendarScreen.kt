@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,26 +98,36 @@ fun CalendarScreen(vm: MainViewModel) {
     var openEvent by remember { mutableStateOf<ExtEvent?>(null) }
     var calendarsSheet by remember { mutableStateOf(false) }
     val onItem: (CalItem) -> Unit = { item -> item.task?.let { vm.openTaskId.value = it.id } ?: item.event?.let { openEvent = it } }
+    // Month and Year page a month or year at a time.
     val pager = rememberPagerState(initialPage = MIDDLE) { PAGES }
     LaunchedEffect(view, anchor) { pager.scrollToPage(MIDDLE) }
-
-    fun daysOf(page: Int): List<LocalDate> {
-        val off = (page - MIDDLE).toLong()
-        return when (view) {
-            CalView.WEEK -> startOfWeek(anchor, first).plusWeeks(off).let { s -> (0L until 7L).map { s.plusDays(it) } }
-            CalView.THREE_DAY -> anchor.plusDays(off * 3).let { s -> (0L until 3L).map { s.plusDays(it) } }
-            CalView.DAY -> listOf(anchor.plusDays(off))
-            else -> emptyList()
-        }
-    }
     fun monthOf(page: Int) = YearMonth.from(anchor).plusMonths((page - MIDDLE).toLong())
-
     val page = pager.currentPage
 
-    // Load subscribed calendars' events for what's on screen and the pages next to it.
-    LaunchedEffect(view, anchor, page, first, hiddenCalendars, mode) {
+    // Week, 3 Day and Day scroll day by day; the Week view starts on a week and
+    // locks back onto weeks when a swipe ends close to one. Going to today
+    // restarts it even when the anchor is today already.
+    var restart by remember { mutableIntStateOf(0) }
+    val timeline = view == CalView.WEEK || view == CalView.THREE_DAY || view == CalView.DAY
+    val strip = remember(view, anchor, first, restart) {
+        when (view) {
+            CalView.WEEK -> DayStrip(startOfWeek(anchor, first), 7, weekPull = true)
+            CalView.THREE_DAY -> DayStrip(anchor, 3, weekPull = false)
+            else -> DayStrip(anchor, 1, weekPull = false)
+        }
+    }
+    val stripFirst = if (timeline) strip.firstIndex else 0
+    fun goToday() {
+        anchor = today()
+        restart++
+        scope.launch { pager.scrollToPage(MIDDLE) }
+    }
+
+    // Load subscribed calendars' events for what's on screen and the days next to it.
+    LaunchedEffect(view, anchor, page, first, hiddenCalendars, mode, strip, stripFirst) {
         val months = when (view) {
-            CalView.WEEK, CalView.THREE_DAY, CalView.DAY -> CalendarFeeds.monthsOf((page - 1..page + 1).flatMap { daysOf(it) })
+            CalView.WEEK, CalView.THREE_DAY, CalView.DAY ->
+                CalendarFeeds.monthsOf((stripFirst - strip.columns..stripFirst + 2 * strip.columns).map { strip.dayAt(it) })
             CalView.MONTH -> (-1L..1L).map { monthOf(page).plusMonths(it) }.toSet()
             CalView.LIST -> CalendarFeeds.monthsOf((0L until AGENDA_DAYS).map { today().plusDays(it) })
             CalView.YEAR -> emptySet()
@@ -127,7 +138,7 @@ fun CalendarScreen(vm: MainViewModel) {
         CalView.YEAR -> "${anchor.year + (page - MIDDLE)}"
         CalView.MONTH -> monthTitle(monthOf(page))
         CalView.LIST -> monthTitle(YearMonth.now())
-        else -> monthTitle(YearMonth.from(daysOf(page).first()))
+        else -> monthTitle(YearMonth.from(strip.leading))
     }
 
     // Scroll the hours so the current time sits in the upper part, like TickTick.
@@ -138,7 +149,7 @@ fun CalendarScreen(vm: MainViewModel) {
         scroll.scrollTo(with(density) { initialTimelineScrollDp(!expandNight).dp.roundToPx() })
     }
 
-    fun setView(v: CalView, date: LocalDate = anchor) {
+    fun setView(v: CalView, date: LocalDate = if (timeline) strip.leading else anchor) {
         anchor = date
         vm.prefs.setCalendarView(v.name)
     }
@@ -146,7 +157,7 @@ fun CalendarScreen(vm: MainViewModel) {
     Box(Modifier.fillMaxSize().background(p.page)) {
         Column(Modifier.fillMaxSize()) {
             PageHeader(title, actions = {
-                IconButton(onClick = { anchor = today(); scope.launch { pager.scrollToPage(MIDDLE) } }) {
+                IconButton(onClick = { goToday() }) {
                     Icon(Icons.Outlined.CalendarMonth, "Go to today", tint = p.icon, modifier = Modifier.size(27.dp))
                 }
                 Box {
@@ -186,23 +197,21 @@ fun CalendarScreen(vm: MainViewModel) {
                         DropdownMenuItem(
                             text = { Text("Today") },
                             leadingIcon = { Icon(Icons.Outlined.Today, null) },
-                            onClick = { anchor = today(); scope.launch { pager.scrollToPage(MIDDLE) }; moreMenu = false },
+                            onClick = { goToday(); moreMenu = false },
                         )
                     }
                 }
             })
             Box(Modifier.weight(1f)) {
                 when (view) {
-                    CalView.WEEK, CalView.THREE_DAY, CalView.DAY -> HorizontalPager(pager, beyondViewportPageCount = 0, key = { it }) { pg ->
-                        Timeline(
-                            daysOf(pg), data, showCompleted, events, scroll,
-                            onItem = onItem,
-                            onSlot = { d, t -> addAt = d to t },
-                            onDay = { d -> if (view != CalView.DAY) setView(CalView.DAY, d) },
-                            nightCollapsed = !expandNight,
-                            onNightCollapsed = { vm.prefs.setCalendarExpandNight(!it) },
-                        )
-                    }
+                    CalView.WEEK, CalView.THREE_DAY, CalView.DAY -> Timeline(
+                        strip, data, showCompleted, events, scroll,
+                        onItem = onItem,
+                        onSlot = { d, t -> addAt = d to t },
+                        onDay = { d -> if (view != CalView.DAY) setView(CalView.DAY, d) },
+                        nightCollapsed = !expandNight,
+                        onNightCollapsed = { vm.prefs.setCalendarExpandNight(!it) },
+                    )
                     CalView.MONTH -> HorizontalPager(pager, key = { it }) { pg ->
                         MonthGrid(monthOf(pg), first, data, showCompleted, events, onDay = { d -> setView(CalView.DAY, d) }, onItem = onItem)
                     }
@@ -213,7 +222,7 @@ fun CalendarScreen(vm: MainViewModel) {
                 }
             }
         }
-        OtFab({ addAt = (if (view == CalView.DAY) daysOf(pager.currentPage).first() else today()) to null }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
+        OtFab({ addAt = (if (view == CalView.DAY) strip.leading else today()) to null }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
     }
 
     openEvent?.let { EventSheet(it) { openEvent = null } }

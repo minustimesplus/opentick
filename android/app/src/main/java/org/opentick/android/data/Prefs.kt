@@ -195,4 +195,14 @@ class Prefs(context: Context) {
         _hiddenCalendars.value = emptySet()
         setMode(AccountMode.NONE)
     }
+
+    /** Saved filters from the last sync (JSON, see Repository.savedFilters). */
+    var savedFiltersJson: String
+        get() = sp.getString("saved_filters", "[]") ?: "[]"
+        set(v) = sp.edit().putString("saved_filters", v).apply()
+
+    /** Parent tasks whose subtasks are folded away in lists ("t<local id>"), like the web's collapsed. */
+    private val _collapsedTasks = MutableStateFlow(sp.getStringSet("collapsed_tasks", emptySet()) ?: emptySet())
+    val collapsedTasks: StateFlow<Set<String>> = _collapsedTasks
+    fun setCollapsedTasks(v: Set<String>) { sp.edit().putStringSet("collapsed_tasks", v).apply(); _collapsedTasks.value = v }
 }

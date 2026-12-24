@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.EventBusy
@@ -140,6 +141,7 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
             }
             if (task.done && task.wontDo) ActionRow(Icons.Outlined.Replay, "Reopen") { vm.toggleWontDo(task); onDismiss() }
             else ActionRow(Icons.Outlined.DoNotDisturbOn, "Won't do") { vm.toggleWontDo(task); onDismiss() }
+            ActionRow(Icons.Outlined.PushPin, if (task.pinned) "Unpin" else "Pin") { vm.update(task.id) { it.copy(isFavorite = !it.pinned) }; onDismiss() }
             ActionRow(Icons.Outlined.ContentCopy, "Duplicate") { vm.duplicate(task); onDismiss() }
             if (vm.agentsAvailable()) {
                 HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))

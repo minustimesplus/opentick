@@ -1,6 +1,8 @@
 import {reactive, watch} from 'vue'
 import type {ThemeColor} from './theme'
 import type {TimelineScale} from './timeline'
+import type {MatrixQuadrantView, QuadrantRule} from './matrix'
+import type {ListGroup, ListSort} from './listGrouping'
 import {isMobile} from './viewport'
 import {smartListDefaults, type SmartListKey, type Visibility} from './smartLists'
 
@@ -12,12 +14,7 @@ export type CalendarMode = 'day' | 'week' | 'month' | 'year' | 'agenda'
 export type DateFormat = 'mdy' | 'dmy' | 'ymd'
 export type AltCalendar = 'none' | 'chinese' | 'hebrew' | 'islamic' | 'persian' | 'indian'
 
-export type MatrixGroup = 'priority' | 'list' | 'date' | 'none'
-export type MatrixSort = 'date' | 'priority' | 'title' | 'created' | 'custom'
-export interface MatrixQuadrantView {
-	group: MatrixGroup
-	sort: MatrixSort
-}
+export type {MatrixGroup, MatrixSort, MatrixQuadrantView} from './matrix'
 
 export interface Prefs {
 	language: 'auto' | 'en' | 'fr'
@@ -65,7 +62,13 @@ export interface Prefs {
 	habitWeightOpen: boolean
 	/** Whether the calendar shows archived events of subscribed calendars (faded) or hides them. */
 	calendarShowArchived: boolean
-	listSort: Record<string, 'date' | 'priority' | 'title' | 'created' | 'custom'>
+	listSort: Record<string, ListSort>
+	/** Reverse the list's sort (not the custom order). */
+	listSortDesc: Record<string, boolean>
+	/** Group by per list key; missing keeps the list's default sections. */
+	listGroup: Record<string, ListGroup>
+	/** "Show Details": description preview and subtask/checklist progress under each title. */
+	listShowDetails: Record<string, boolean>
 	listShowCompleted: Record<string, boolean>
 	/** Layout per list key: plain list, kanban columns or timeline. */
 	listView: Record<string, 'list' | 'kanban' | 'timeline'>
@@ -75,6 +78,8 @@ export interface Prefs {
 	matrixShowDone: boolean
 	/** Grouping and sorting per Eisenhower quadrant (by quadrant id 1-4). */
 	matrixView: Record<number, MatrixQuadrantView>
+	/** Which tasks each Eisenhower quadrant shows (by quadrant id 1-4); missing means the Priority preset. */
+	matrixRules: Record<number, QuadrantRule>
 	/** Manual task order per quadrant, used when its sort is 'custom'. */
 	matrixOrder: Record<number, number[]>
 	/** Client last picked in the MCP setup guide. */
@@ -111,6 +116,22 @@ export interface Prefs {
 	webReminder: boolean
 	/** Repeat reminder notifications until the task is opened or completed. */
 	constantReminder: boolean
+	/**
+	 * Show, sort and notify about events (tasks with a time range) at their end
+	 * time instead of their start. Off by default.
+	 */
+	showEndTime: boolean
+	/**
+	 * Minutes before a task's time that it notifies when it has no reminders of
+	 * its own (0 = at the time). A task's own reminders override this.
+	 */
+	reminderLeadMinutes: number
+	/**
+	 * Deadline mode: Today, Tomorrow and Next 7 Days show every dated task that
+	 * isn't past due, since it can be worked on any day before its date. A task's
+	 * own deadline_mode overrides this.
+	 */
+	deadlineMode: boolean
 	features: Record<Feature, boolean>
 	/** Order of the view icons in the nav rail (keys), set by dragging them. Unknown or missing keys keep their default place. */
 	navOrder: string[]
@@ -171,6 +192,9 @@ const defaults: Prefs = {
 	habitWeightOpen: false,
 	calendarShowArchived: false,
 	listSort: {},
+	listSortDesc: {},
+	listGroup: {},
+	listShowDetails: {},
 	listShowCompleted: {},
 	listView: {},
 	timelineScale: 'week',
@@ -178,6 +202,7 @@ const defaults: Prefs = {
 	matrixLists: [],
 	matrixShowDone: false,
 	matrixView: {},
+	matrixRules: {},
 	matrixOrder: {},
 	mcpClient: '',
 	focusPomoMinutes: 25,
@@ -200,6 +225,9 @@ const defaults: Prefs = {
 	focusGoalMinutes: 0,
 	webReminder: true,
 	constantReminder: false,
+	showEndTime: false,
+	reminderLeadMinutes: 0,
+	deadlineMode: false,
 	navOrder: [],
 	features: {calendar: true, matrix: true, habit: true, pomo: true, countdown: true, people: true, search: true, ai: true},
 	smartLists: {...smartListDefaults},

@@ -7,6 +7,7 @@ import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
 import {useRouter} from 'vue-router'
 import {ArrowLeft, Check, ExternalLink, FileSpreadsheet, LoaderCircle, Plus, Sparkles, Upload, X} from 'lucide-vue-next'
 import FeaturePreview from '../FeaturePreview.vue'
+import AppLogo from '../AppLogo.vue'
 import SettingToggle from '../settings/SettingToggle.vue'
 import {useData} from '@/stores/data'
 import {t, type MessageKey} from '@/lib/i18n'
@@ -214,10 +215,7 @@ const firstName = computed(() => (data.user?.name || '').split(' ')[0])
 					<Transition :name="direction" mode="out-in">
 						<!-- welcome -->
 						<section v-if="step === 'welcome'" key="welcome" class="pane center">
-							<svg class="logo" viewBox="0 0 32 32" width="72" height="72" aria-hidden="true">
-								<rect width="32" height="32" rx="9" fill="#4772FA" />
-								<path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-							</svg>
+							<AppLogo class="logo" :size="72" />
 							<h1>{{ firstName ? t('onbWelcomeName', {name: firstName}) : t('onbWelcome') }}</h1>
 							<p class="lead">{{ t('onbWelcomeSub') }}</p>
 						</section>
@@ -531,14 +529,13 @@ h2 {
 /* ---------- welcome ---------- */
 
 .logo {
-	border-radius: 20px;
-	box-shadow: 0 12px 32px rgba(71, 114, 250, 0.35);
+	filter: drop-shadow(0 10px 24px rgba(17, 125, 224, 0.28));
 	animation: pop 0.6s cubic-bezier(0.2, 0.9, 0.25, 1.3) 0.1s both;
 }
 
-.logo path {
-	stroke-dasharray: 24;
-	stroke-dashoffset: 24;
+.logo :deep(.logo-tick) {
+	stroke-dasharray: 34;
+	stroke-dashoffset: 34;
 	animation: draw 0.5s ease 0.5s forwards;
 }
 

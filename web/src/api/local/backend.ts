@@ -179,7 +179,7 @@ function queryTasks(db: DB, source: StoredTask[], query: Query, viewId?: number)
 
 const TASK_FIELDS = [
 	'title', 'description', 'done', 'done_at', 'wont_do', 'due_date', 'start_date', 'end_date', 'priority', 'project_id',
-	'reminders', 'repeat_after', 'repeat_mode', 'repeat_rule', 'show_future_occurrences', 'hex_color', 'is_favorite', 'percent_done', 'bucket_id',
+	'reminders', 'repeat_after', 'repeat_mode', 'repeat_rule', 'show_future_occurrences', 'deadline_mode', 'hex_color', 'is_favorite', 'percent_done', 'bucket_id',
 ] as const
 
 function applyTaskFields(task: StoredTask, body: Body) {
@@ -283,6 +283,7 @@ function newTask(db: DB, projectId: number, body: Body): StoredTask {
 		repeat_mode: 0,
 		repeat_rule: '',
 		show_future_occurrences: false,
+		deadline_mode: null,
 		hex_color: '',
 		is_favorite: false,
 		created: stamp,

@@ -41,15 +41,30 @@ function parseKey(k: unknown): Date | null {
 	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
 }
 
+// The week view starts on the first day of the anchor's week, unless it was
+// scrolled sideways to stop on another day: then `lead` is that day (and the
+// anchor follows it). Navigating any other way goes back to whole weeks.
+const lead = ref<Date | null>(null)
+
 const anchor = computed<Date>({
 	get: () => parseKey(route.query.d) ?? startOfDay(new Date()),
-	set: d => { router.replace({query: {...route.query, d: dateKey(d)}}) },
+	set: d => {
+		lead.value = null
+		router.replace({query: {...route.query, d: dateKey(d)}})
+	},
 })
 
 const mode = computed({
 	get: () => prefs.calendarMode,
 	set: v => { prefs.calendarMode = v },
 })
+
+/** Url updates `shiftDays` started that have not landed yet. */
+let shifting = 0
+watch(() => route.query.d, d => {
+	if (!shifting && lead.value && d !== dateKey(lead.value)) lead.value = null
+})
+watch(mode, () => { lead.value = null })
 
 /** Day and week show the time grid, which scrolls sideways a page at a time. */
 const timeGrid = computed(() => mode.value === 'day' || mode.value === 'week')
@@ -69,24 +84,48 @@ const range = computed(() => {
 	return {start: s, end: addDays(s, 42)}
 })
 
-function daysAt(at: Date): Date[] {
-	if (mode.value === 'day') return [startOfDay(at)]
-	const out: Date[] = []
-	const s = startOfWeek(at)
-	for (let i = 0; i < 7; i++) {
-		const d = addDays(s, i)
-		if (prefs.calendarShowWeekends || (d.getDay() !== 0 && d.getDay() !== 6)) out.push(d)
-	}
-	return out
+/** Whether a day gets a column in the week view. */
+function shown(d: Date): boolean {
+	return mode.value === 'day' || prefs.calendarShowWeekends || (d.getDay() !== 0 && d.getDay() !== 6)
 }
 
-const days = computed(() => daysAt(anchor.value))
+/** `count` days with a column, starting at `from` and going in direction `dir`. */
+function columnDays(from: Date, count: number, dir: 1 | -1 = 1): Date[] {
+	const out: Date[] = []
+	for (let d = startOfDay(from); out.length < count; d = addDays(d, dir)) {
+		if (shown(d)) out.push(d)
+	}
+	return dir === 1 ? out : out.reverse()
+}
 
-// The time grid scrolls sideways one page (a day or a week) at a time and
-// renders the neighbouring pages so they slide in while scrolling.
-const pageDays = computed(() => mode.value === 'day' ? 1 : 7)
-const daysBefore = computed(() => timeGrid.value ? daysAt(addDays(anchor.value, -pageDays.value)) : [])
-const daysAfter = computed(() => timeGrid.value ? daysAt(addDays(anchor.value, pageDays.value)) : [])
+/** Columns of a whole week: five without weekends. */
+const weekColumns = computed(() => prefs.calendarShowWeekends ? 7 : 5)
+
+const days = computed(() => {
+	if (mode.value === 'day') return [startOfDay(anchor.value)]
+	return columnDays(lead.value ?? startOfWeek(anchor.value), weekColumns.value)
+})
+
+// The time grid scrolls sideways a day at a time and renders a page of days
+// on either side so they slide in while scrolling.
+const daysBefore = computed(() => timeGrid.value && days.value.length ? columnDays(addDays(days.value[0], -1), days.value.length, -1) : [])
+const daysAfter = computed(() => timeGrid.value && days.value.length ? columnDays(addDays(days.value[days.value.length - 1], 1), days.value.length) : [])
+
+/** Scrolled `n` columns sideways in the time grid. */
+function shiftDays(n: number) {
+	if (!days.value.length) return
+	const first = n > 0
+		? columnDays(days.value[0], n + 1)[n]
+		: columnDays(addDays(days.value[0], -1), -n, -1)[0]
+	if (mode.value === 'day') {
+		anchor.value = first
+		return
+	}
+	// `lead` changes the days right away; the anchor in the url follows.
+	lead.value = first
+	shifting++
+	router.replace({query: {...route.query, d: dateKey(first)}}).finally(() => { shifting-- })
+}
 
 watch(range, r => { data.loadDoneInRange(r.start, r.end).catch(() => {}) }, {immediate: true})
 
@@ -97,7 +136,10 @@ const monthSpan = ref<{start: Date, end: Date} | null>(null)
 const taskRange = computed(() => {
 	if (mode.value === 'month') return monthSpan.value ?? range.value
 	if (!timeGrid.value) return range.value
-	return {start: addDays(range.value.start, -pageDays.value), end: addDays(range.value.end, pageDays.value)}
+	const before = daysBefore.value[0] ?? days.value[0]
+	const after = daysAfter.value[daysAfter.value.length - 1] ?? days.value[days.value.length - 1]
+	if (!before || !after) return range.value
+	return {start: before, end: addDays(after, 1)}
 })
 
 const visibleTasks = computed<Task[]>(() => {
@@ -157,16 +199,19 @@ watch(
 	{immediate: true},
 )
 
-// Events of the weeks next to the shown one, from the prefetch cache, so the
-// days that slide in while scrolling sideways already show theirs.
+// Events of the other weeks the grid renders (a scrolled week spans two, and
+// the days on either side slide in while scrolling), from the prefetch cache.
 const neighbourEvents = computed(() => {
 	if (!timeGrid.value) return []
 	const ids = visibleSubs.value.map(s => s.id)
-	const own = eventRange.value.start.getTime()
-	const ranges = [daysBefore.value[0], daysAfter.value[0]]
-		.filter((d): d is Date => !!d)
-		.map(d => eventRangeFor(mode.value, d))
-		.filter(r => r.start.getTime() !== own)
+	const seen = new Set([eventRange.value.start.getTime()])
+	const ranges: {start: Date, end: Date}[] = []
+	for (const d of [...daysBefore.value, ...days.value, ...daysAfter.value]) {
+		const r = eventRangeFor(mode.value, d)
+		if (seen.has(r.start.getTime())) continue
+		seen.add(r.start.getTime())
+		ranges.push(r)
+	}
 	return ranges.map(r => calendars.cachedEvents(r.start, r.end, ids))
 })
 
@@ -438,7 +483,8 @@ const addDefaults = computed(() => {
 					:tasks="visibleTasks"
 					:events="visibleEvents"
 					@open-event="openEvent"
-					@page="step"
+					:week-pull="mode === 'week'"
+					@shift="shiftDays"
 				/>
 				<MonthGrid
 					v-else
