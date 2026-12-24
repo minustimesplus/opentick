@@ -17,6 +17,7 @@
 package models
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -267,22 +268,66 @@ func isReminderDue(reminder, now time.Time) bool {
 	return !reminder.Before(now.Add(-ReminderCatchUpWindow)) && reminder.Before(now.Add(time.Minute))
 }
 
-// sentReminders returns the reminder times a user was already notified about
-// since the given time. Reminders store their fire time as the notification's
-// subject, so a repeating task's next occurrence counts as a new reminder.
-func sentReminders(s *xorm.Session, userID int64, since time.Time) (map[int64]struct{}, error) {
+// reminderFiring identifies one firing of a reminder: a repeating task's next
+// occurrence has another time, so it counts as a new one.
+type reminderFiring struct {
+	taskID int64
+	due    int64
+}
+
+// sentReminders holds what a user was already reminded of.
+type sentReminders struct {
+	firings map[reminderFiring]struct{}
+	// When a task's reminder was sent, for notifications stored before they
+	// recorded the time the reminder was due.
+	legacy map[int64][]time.Time
+}
+
+func (sr *sentReminders) has(taskID int64, due time.Time) bool {
+	if _, sent := sr.firings[reminderFiring{taskID: taskID, due: due.Unix()}]; sent {
+		return true
+	}
+	for _, at := range sr.legacy[taskID] {
+		// Those were only ever sent in the minute before they were due.
+		if at.Sub(due).Abs() <= 2*time.Minute {
+			return true
+		}
+	}
+	return false
+}
+
+// getSentReminders returns the reminders a user was notified about since the given time.
+func getSentReminders(s *xorm.Session, userID int64, since time.Time) (*sentReminders, error) {
 	rows := []*notifications.DatabaseNotification{}
 	err := s.
-		Cols("subject_id").
 		Where("notifiable_id = ? AND name = ? AND created >= ?", userID, (&ReminderDueNotification{}).Name(), since).
 		Find(&rows)
 	if err != nil {
 		return nil, err
 	}
 
-	sent := make(map[int64]struct{}, len(rows))
+	sent := &sentReminders{
+		firings: make(map[reminderFiring]struct{}, len(rows)),
+		legacy:  make(map[int64][]time.Time),
+	}
 	for _, row := range rows {
-		sent[row.SubjectID] = struct{}{}
+		payload, err := json.Marshal(row.Notification)
+		if err != nil {
+			return nil, err
+		}
+		var stored struct {
+			Task struct {
+				ID int64 `json:"id"`
+			} `json:"task"`
+		}
+		if err := json.Unmarshal(payload, &stored); err != nil {
+			return nil, err
+		}
+		if row.SubjectID == 0 {
+			sent.legacy[stored.Task.ID] = append(sent.legacy[stored.Task.ID], row.Created)
+			continue
+		}
+		sent.firings[reminderFiring{taskID: stored.Task.ID, due: row.SubjectID}] = struct{}{}
 	}
 	return sent, nil
 }
@@ -334,7 +379,7 @@ func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (remi
 
 	// Reminders already sent to each user inside the catch-up window, loaded
 	// once per user and run.
-	sentPerUser := make(map[int64]map[int64]struct{})
+	sentPerUser := make(map[int64]*sentReminders)
 
 	projects, err := GetProjectsMapSimpleByTaskIDs(s, taskIDs)
 	if err != nil {
@@ -366,16 +411,22 @@ func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (remi
 				continue
 			}
 
+			// Set for a time that had already passed: nothing was missed.
+			if actualReminder.Before(now) && r.Created.After(r.Reminder) {
+				continue
+			}
+
 			sent, hasSent := sentPerUser[u.User.ID]
 			if !hasSent {
-				sent, err = sentReminders(s, u.User.ID, now.Add(-ReminderCatchUpWindow))
+				// A reminder is sent up to a minute before it is due.
+				sent, err = getSentReminders(s, u.User.ID, now.Add(-ReminderCatchUpWindow-2*time.Minute))
 				if err != nil {
 					return
 				}
 				sentPerUser[u.User.ID] = sent
 			}
 
-			if _, alreadySent := sent[r.Reminder.Unix()]; alreadySent {
+			if sent.has(r.TaskID, r.Reminder) {
 				continue
 			}
 

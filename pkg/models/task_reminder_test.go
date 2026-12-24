@@ -18,6 +18,7 @@ package models
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -453,7 +454,7 @@ func TestSendDueReminders(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 
-		assertSingleReminderNotification(t, 1, 27, 1)
+		assertSingleReminderNotification(t)
 	})
 	t.Run("queues mail only after commit when email reminders are on", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
@@ -475,7 +476,7 @@ func TestSendDueReminders(t *testing.T) {
 		sent := mail.SentMails()
 		require.Len(t, sent, 1)
 		assert.Equal(t, "user1@example.com", sent[0].To)
-		assertSingleReminderNotification(t, 1, 27, 1)
+		assertSingleReminderNotification(t)
 	})
 	t.Run("stores in-app notification without mail when the user disabled email reminders", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
@@ -494,7 +495,7 @@ func TestSendDueReminders(t *testing.T) {
 		require.NoError(t, s.Commit())
 
 		assert.Empty(t, mail.SentMails())
-		assertSingleReminderNotification(t, 1, 27, 1)
+		assertSingleReminderNotification(t)
 	})
 	t.Run("stops mailing after the daily limit but keeps the in-app notification", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
@@ -575,17 +576,18 @@ func enableReminderMail(t *testing.T) {
 	})
 }
 
-func assertSingleReminderNotification(t *testing.T, userID, taskID, projectID int64) {
+// assertSingleReminderNotification checks that user 1 was reminded once, of task 27 in project 1.
+func assertSingleReminderNotification(t *testing.T) {
 	t.Helper()
 
 	s := db.NewSession()
 	defer s.Close()
 
 	rows := []*notifications.DatabaseNotification{}
-	err := s.Where("notifiable_id = ? AND name = ?", userID, "task.reminder").Find(&rows)
+	err := s.Where("notifiable_id = ? AND name = ?", 1, "task.reminder").Find(&rows)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, projectID, rows[0].ProjectID)
+	assert.Equal(t, int64(1), rows[0].ProjectID)
 
 	payload, err := json.Marshal(rows[0].Notification)
 	require.NoError(t, err)
@@ -595,7 +597,7 @@ func assertSingleReminderNotification(t *testing.T, userID, taskID, projectID in
 		} `json:"task"`
 	}
 	require.NoError(t, json.Unmarshal(payload, &parsed))
-	assert.Equal(t, taskID, parsed.Task.ID)
+	assert.Equal(t, int64(27), parsed.Task.ID)
 }
 
 func TestReminderDueNotificationToMail(t *testing.T) {
@@ -687,6 +689,58 @@ func TestReminderCatchUp(t *testing.T) {
 	})
 }
 
+func TestReminderCatchUpAlreadySent(t *testing.T) {
+	now := fixtureReminder.Add(3 * time.Hour)
+
+	// remindedOf stores that user 1 was reminded of a task.
+	remindedOf := func(t *testing.T, s *xorm.Session, taskID, subjectID int64, created time.Time) {
+		t.Helper()
+		_, err := s.NoAutoTime().Insert(&notifications.DatabaseNotification{
+			NotifiableID: 1,
+			Name:         "task.reminder",
+			Notification: json.RawMessage(fmt.Sprintf(`{"task":{"id":%d}}`, taskID)),
+			SubjectID:    subjectID,
+			Created:      created,
+		})
+		require.NoError(t, err)
+	}
+
+	for name, tc := range map[string]struct {
+		taskID, subjectID int64
+		created           time.Time
+		want              int
+	}{
+		"same task and time":                    {27, fixtureReminder.Unix(), fixtureReminder, 0},
+		"another task at the same time":         {1, fixtureReminder.Unix(), fixtureReminder, 1},
+		"sent before due times were stored":     {27, 0, fixtureReminder.Add(-30 * time.Second), 0},
+		"earlier reminder without its due time": {27, 0, fixtureReminder.Add(-time.Hour), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db.LoadAndAssertFixtures(t)
+			s := db.NewSession()
+			defer s.Close()
+			moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+			remindedOf(t, s, tc.taskID, tc.subjectID, tc.created)
+
+			notifs, err := getTasksWithRemindersDueAndTheirUsers(s, now)
+			require.NoError(t, err)
+			assert.Len(t, notifs, tc.want)
+		})
+	}
+
+	t.Run("reminder created after its own time", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+		moveReminder(t, s, 2, fixtureReminder.Add(48*time.Hour))
+		moveReminder(t, s, 1, fixtureReminder.Add(-time.Hour))
+
+		notifs, err := getTasksWithRemindersDueAndTheirUsers(s, now)
+		require.NoError(t, err)
+		assert.Empty(t, notifs)
+	})
+}
+
 func TestReminderCatchUpDoesNotSendTwice(t *testing.T) {
 	t.Run("a caught up reminder is mailed once", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
@@ -710,7 +764,7 @@ func TestReminderCatchUpDoesNotSendTwice(t *testing.T) {
 		s.Close()
 
 		assert.Len(t, mail.SentMails(), 1)
-		assertSingleReminderNotification(t, 1, 27, 1)
+		assertSingleReminderNotification(t)
 	})
 	t.Run("the next occurrence of a repeating task is still sent", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
