@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
@@ -60,6 +61,37 @@ func CreateTestEngine() (engine *xorm.Engine, err error) {
 	engine.AddHook(writeInvalidationHook{})
 	x = engine
 	return
+}
+
+// syncedTestTables remembers which tables SyncTestTables already created on which engine.
+var syncedTestTables = map[*xorm.Engine]map[reflect.Type]bool{}
+
+// SyncTestTables creates the tables for the passed beans, once per test binary. The schema doesn't change
+// between tests, but every sync reads the whole schema back, which dominates the runtime on postgres.
+func SyncTestTables(engine *xorm.Engine, tables ...interface{}) error {
+	synced := syncedTestTables[engine]
+	if synced == nil {
+		synced = map[reflect.Type]bool{}
+		syncedTestTables[engine] = synced
+	}
+
+	missing := []interface{}{}
+	for _, table := range tables {
+		if !synced[reflect.TypeOf(table)] {
+			missing = append(missing, table)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	if err := engine.Sync2(missing...); err != nil {
+		return err
+	}
+	for _, table := range missing {
+		synced[reflect.TypeOf(table)] = true
+	}
+	return nil
 }
 
 // InitTestFixtures populates the db with all fixtures from the fixtures folder

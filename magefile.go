@@ -345,11 +345,32 @@ func goTestPackagesExcept(ctx context.Context, exclude ...string) ([]string, err
 	return packages, nil
 }
 
+// sequentialTestArgs returns the go test flags to run one package at a time, since all of them share one test
+// database. "-p 1" does that but also compiles sequentially, so CI compiles in parallel and only holds a lock
+// while a test binary runs. Not used locally because -exec turns off go's test result cache.
+func sequentialTestArgs() ([]string, error) {
+	flock, _ := exec.LookPath("flock")
+	if os.Getenv("CI") == "" || flock == "" {
+		return []string{"-p", "1"}, nil
+	}
+	lock, err := os.CreateTemp("", "vikunja-tests-*.lock")
+	if err != nil {
+		return nil, err
+	}
+	return []string{"-exec", flock + " " + lock.Name()}, lock.Close()
+}
+
 // Feature runs the feature tests
 func (Test) Feature(ctx context.Context) error {
 	mg.Deps(initVars, ensureFrontendDistExists)
 	// We run everything sequentially and not in parallel to prevent issues with real test databases
-	return runAndStreamOutput(ctx, "go", "test", goDetectVerboseFlag(), "-p", "1", "-coverprofile", "cover.out", "-timeout", "45m", "-short", "./...")
+	sequential, err := sequentialTestArgs()
+	if err != nil {
+		return err
+	}
+	args := append([]string{"test", goDetectVerboseFlag()}, sequential...)
+	args = append(args, "-coverprofile", "cover.out", "-timeout", "45m", "-short", "./...")
+	return runAndStreamOutput(ctx, "go", args...)
 }
 
 // Coverage runs the tests and builds the coverage html file from coverage output
@@ -362,8 +383,8 @@ func (Test) Coverage(ctx context.Context) error {
 // Web runs the web tests
 func (Test) Web(ctx context.Context) error {
 	mg.Deps(initVars, ensureFrontendDistExists)
-	// We run everything sequentially and not in parallel to prevent issues with real test databases
-	args := []string{"test", goDetectVerboseFlag(), "-p", "1", "-timeout", "45m", "./pkg/webtests"}
+	// Only one package, so there is nothing to run in parallel and no need for "-p 1", which slows down compiling
+	args := []string{"test", goDetectVerboseFlag(), "-timeout", "45m", "./pkg/webtests"}
 	return runAndStreamOutput(ctx, "go", args...)
 }
 

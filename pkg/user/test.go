@@ -32,7 +32,7 @@ func InitTests() {
 		log.Fatal(err)
 	}
 
-	err = x.Sync2(GetTables()...)
+	err = db.SyncTestTables(x, GetTables()...)
 	if err != nil {
 		log.Fatal(err)
 	}

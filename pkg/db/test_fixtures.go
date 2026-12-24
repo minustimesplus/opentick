@@ -20,23 +20,39 @@ import (
 	"embed"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
 
 	"github.com/go-testfixtures/testfixtures/v3"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 )
 
 var (
 	fixtures *testfixtures.Loader
+	// Building a loader parses every fixture file and introspects the db. A reused loader also
+	// only reloads the tables which changed since its last load.
+	fixtureLoaders = map[fixtureLoaderKey]*testfixtures.Loader{}
 	//go:embed fixtures
 	fixturesFS embed.FS
 )
 
+type fixtureLoaderKey struct {
+	engine *xorm.Engine
+	tables string
+}
+
 // InitFixtures initialize test fixtures for a test database
 func InitFixtures(tablenames ...string) (err error) {
+	key := fixtureLoaderKey{engine: x, tables: strings.Join(tablenames, ",")}
+	if loader, has := fixtureLoaders[key]; has {
+		fixtures = loader
+		return nil
+	}
+
 	var testfiles func(loader *testfixtures.Loader) error
 	dir := "fixtures"
 
@@ -65,7 +81,11 @@ func InitFixtures(tablenames ...string) (err error) {
 	}
 
 	fixtures, err = testfixtures.New(loaderOptions...)
-	return err
+	if err != nil {
+		return err
+	}
+	fixtureLoaders[key] = fixtures
+	return nil
 }
 
 // LoadFixtures load fixtures for a test database
@@ -101,14 +121,16 @@ func LoadFixtures() error {
 			fmt.Printf("Failed to generate sequence update: %v\n", err)
 			return err
 		}
+		// One round trip for all sequences instead of one each
+		var updates strings.Builder
 		for _, r := range results {
 			for _, value := range r {
-				_, err = x.Exec(value)
-				if err != nil {
-					fmt.Printf("Failed to update sequence: %s Error: %v\n", value, err)
-					return err
-				}
+				updates.WriteString(value)
 			}
+		}
+		if _, err = x.Exec(updates.String()); err != nil {
+			fmt.Printf("Failed to update sequences: %v\n", err)
+			return err
 		}
 	}
 	return nil

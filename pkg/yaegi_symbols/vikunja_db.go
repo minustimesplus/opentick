@@ -43,6 +43,7 @@ func init() {
 		"RestoreAndTruncate":             reflect.ValueOf(db.RestoreAndTruncate),
 		"SearchRelevanceOrder":           reflect.ValueOf(db.SearchRelevanceOrder),
 		"SetSessionContext":              reflect.ValueOf(db.SetSessionContext),
+		"SyncTestTables":                 reflect.ValueOf(db.SyncTestTables),
 		"TruncateAllTables":              reflect.ValueOf(db.TruncateAllTables),
 		"Type":                           reflect.ValueOf(db.Type),
 		"WipeEverything":                 reflect.ValueOf(db.WipeEverything),
