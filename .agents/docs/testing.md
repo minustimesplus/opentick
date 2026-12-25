@@ -10,4 +10,5 @@
 
 ## Frontend
 
-- Unit tests for pure logic in `web/src/lib/` use Vitest: put them next to the code as `*.test.ts` and run `npm test` in `web/`. Components have no tests; type-check with `npm run typecheck` in `web/` and verify behaviour in the running app.
+- Unit tests for pure logic in `web/src/lib/` use Vitest: put them next to the code as `*.test.ts` and run `npm test` in `web/`. Type-check with `npm run typecheck` in `web/`.
+- The main flows run in a browser with Playwright (`web/e2e/`, `npm run test:e2e`), on the in-browser backend, so no server is needed. Set `PLAYWRIGHT_CHROMIUM` to use an installed Chromium.

@@ -46,5 +46,7 @@ export default defineConfig({
 	test: {
 		// lib/viewport.ts reads matchMedia on import.
 		environment: 'happy-dom',
+		// e2e/ runs in Playwright.
+		include: ['src/**/*.test.ts'],
 	},
 })
