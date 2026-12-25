@@ -17,13 +17,14 @@ const saving = ref(false)
 const config = computed(() => agents.config)
 
 /** Returns whether it worked. */
-async function save(enabled: boolean, url = config.value?.hermes_url ?? '', newKey = ''): Promise<boolean> {
+async function save(enabled: boolean, url = config.value?.hermes_url ?? '', newKey = '', watchMail?: boolean): Promise<boolean> {
 	if (saving.value) return false
 	saving.value = true
 	error.value = await agents.saveHermes({
 		url,
 		enabled,
 		key: newKey || undefined,
+		watch_mail: watchMail,
 	})
 	saving.value = false
 	return !error.value
@@ -32,6 +33,11 @@ async function save(enabled: boolean, url = config.value?.hermes_url ?? '', newK
 const enabled = computed({
 	get: () => !!config.value?.hermes_enabled,
 	set: value => { save(value) },
+})
+
+const watchMail = computed({
+	get: () => !!config.value?.hermes_watch_mail,
+	set: value => { save(true, undefined, '', value) },
 })
 
 async function connect() {
@@ -57,6 +63,10 @@ async function remove() {
 			<div class="s-row">
 				<span>{{ t('hermesUse') }}</span>
 				<SettingToggle v-model="enabled" :disabled="saving" :aria-label="t('hermesUse')" />
+			</div>
+			<div v-if="config.hermes_enabled" class="s-row">
+				<span>{{ t('hermesWatchMail') }}<small>{{ t('hermesWatchMailHint') }}</small></span>
+				<SettingToggle v-model="watchMail" :disabled="saving" :aria-label="t('hermesWatchMail')" />
 			</div>
 			<div class="s-row">
 				<span>{{ t('hermesUrl') }}</span>
@@ -99,6 +109,12 @@ async function remove() {
 	width: 260px;
 	max-width: 60%;
 	height: 28px;
+}
+
+small {
+	display: block;
+	font-size: 12px;
+	color: var(--text-3);
 }
 
 .end {

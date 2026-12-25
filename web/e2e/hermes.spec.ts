@@ -6,6 +6,8 @@ interface Server {
 	/** Bodies of the requests to the chat. */
 	sent: Record<string, unknown>[]
 	decision?: boolean
+	/** Whether Hermes started the conversation. */
+	unread?: boolean
 	/** How often an answer was followed. */
 	connections: number
 }
@@ -151,6 +153,7 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 					id: 7,
 					title: 'Weekend in Hamburg',
 					run_id: 'run_0',
+					unread: server.unread,
 					updated: new Date().toISOString(),
 				}],
 				total_pages: 1,
@@ -274,4 +277,16 @@ test('opens a past conversation', async ({page}) => {
 	await page.getByRole('button', {name: 'Past conversations'}).click()
 	await page.getByRole('button', {name: /Weekend in Hamburg/}).click()
 	await expect(page.getByText('Take the harbour ferry.')).toBeVisible()
+})
+
+test('shows a conversation Hermes started', async ({page}) => {
+	const server = await signIn(page, 'connected')
+	await expect(chatLink(page).getByRole('status')).toHaveCount(0)
+	server.unread = true
+	await page.reload()
+	await expect(chatLink(page).getByRole('status')).toBeVisible()
+	await chatLink(page).click()
+	await page.getByRole('button', {name: 'Weekend in Hamburg'}).click()
+	await expect(page.getByText('Take the harbour ferry.')).toBeVisible()
+	await expect(chatLink(page).getByRole('status')).toHaveCount(0)
 })

@@ -97,6 +97,7 @@ function toEnd() {
 
 onMounted(() => {
 	ai.loadStatus()
+	ai.checkChats().catch(() => {})
 	inputEl.value?.focus()
 	toEnd()
 })
@@ -174,7 +175,7 @@ async function apply(m: ChatMessage) {
 					<p v-if="!ai.chats.length" class="detail">{{ t('chatPastNone') }}</p>
 					<div v-for="c in ai.chats" :key="c.id" class="past-row" :class="{active: c.id === ai.chatId}">
 						<button class="past-open" @click="openPast(c.id)">
-							<span class="past-title">{{ c.title }}</span>
+							<span class="past-title" :class="{unread: c.unread}">{{ c.title }}</span>
 							<span class="detail">{{ fmtRelativeDay(new Date(c.updated)) }}</span>
 						</button>
 						<button class="icon-btn" :title="t('delete')" :aria-label="t('delete')" @click="removePast(c)"><Trash2 :size="14" /></button>
@@ -193,6 +194,10 @@ async function apply(m: ChatMessage) {
 					<button class="example" @click="send(t('planMyDay'))">{{ t('planMyDay') }}</button>
 				</div>
 				<div v-else-if="!ai.messages.length && !ai.answering && !ai.chatError" class="empty">
+					<template v-if="ai.unread.length">
+						<h2>{{ t('chatUnread') }}</h2>
+						<button v-for="c in ai.unread" :key="c.id" class="example" @click="ai.openChat(c.id)">{{ c.title }}</button>
+					</template>
 					<h2>{{ t('chatHello') }}</h2>
 					<p>{{ t(ai.backend === 'hermes' ? 'chatHelloHermes' : 'chatHelloHint') }}</p>
 					<button v-for="e in examples" :key="e" class="example" @click="send(e)">{{ e }}</button>
@@ -350,6 +355,10 @@ h1 {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.past-title.unread {
+	font-weight: 600;
 }
 
 @media (max-width: 640px) {

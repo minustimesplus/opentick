@@ -80,7 +80,7 @@ export const useAgents = defineStore('agents', () => {
 	}
 
 	/** Connects to a Hermes agent, which the server tries first. Returns what went wrong, or ''. */
-	async function saveHermes(connection: {url: string, enabled: boolean, key?: string}): Promise<string> {
+	async function saveHermes(connection: {url: string, enabled: boolean, key?: string, watch_mail?: boolean}): Promise<string> {
 		try {
 			takeConfig(await api<AgentConfig>('PUT', '/agents/chat/config', {body: connection}))
 			return ''

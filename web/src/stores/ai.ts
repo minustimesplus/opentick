@@ -2,6 +2,7 @@ import {defineStore} from 'pinia'
 import {computed, ref, watch} from 'vue'
 import {useCalendars, type CalEvent} from './calendars'
 import {useData} from './data'
+import {router} from '@/router'
 import {api, apiEvents, ApiError, fetchAll} from '@/api/client'
 import type {AgentChat, AgentChatEvent, AgentChatWithMessages} from '@/api/types'
 import {addDays, dateKey, dayDiff, fmtMinutes, getSchedule, parseDate, schedulePatch, startOfDay} from '@/lib/dates'
@@ -10,6 +11,7 @@ import {geminiAvailable, hermesOn} from '@/lib/features'
 import {group} from '@/lib/history'
 import {t} from '@/lib/i18n'
 import {prefs} from '@/lib/prefs'
+import {notify} from '@/lib/reminderNotifier'
 import {splitEmoji} from '@/lib/tasks'
 import {chat, errorText, suggestPlan, type Change} from '@/lib/ai/gemini'
 import {applyEvent, mayChange, newAnswer, restart, type Answer, type Approval} from '@/lib/ai/hermes'
@@ -381,6 +383,8 @@ export const useAi = defineStore('ai', () => {
 	const runId = ref('')
 	const stopping = ref(false)
 	const chats = ref<AgentChat[]>([])
+	/** Whether the chats were loaded before, so old unread ones are no news. */
+	let checked = false
 	let following: AbortController | null = null
 
 	const runPath = (id: string) => `/agents/chat/runs/${encodeURIComponent(id)}`
@@ -497,6 +501,24 @@ export const useAi = defineStore('ai', () => {
 		chats.value = await fetchAll<AgentChat>('/agents/chat/sessions', {}, 2)
 	}
 
+	const unread = computed(() => chats.value.filter(c => c.unread))
+
+	/** Looks for chats Hermes started, and tells the user about new ones. */
+	async function checkChats() {
+		if (!hermesOn.value) return
+		const known = new Set(unread.value.map(c => c.id))
+		const first = !checked
+		await loadChats()
+		checked = true
+		if (first) return
+		for (const c of unread.value) {
+			if (!known.has(c.id)) notify('Hermes', {body: c.title, tag: `chat-${c.id}`}, () => {
+				openChat(c.id)
+				router.push('/chat').catch(() => {})
+			})
+		}
+	}
+
 	async function openChat(id: number) {
 		clearChat()
 		const mine = conversation
@@ -505,6 +527,8 @@ export const useAi = defineStore('ai', () => {
 			const past = await api<AgentChatWithMessages>('GET', `/agents/chat/sessions/${id}`)
 			if (mine !== conversation) return
 			chatId.value = past.id
+			const listed = chats.value.find(c => c.id === id)
+			if (listed) listed.unread = false
 			messages.value = past.messages.map(m => ({
 				role: m.role === 'user' ? 'user' : 'model',
 				text: m.text,
@@ -592,6 +616,7 @@ export const useAi = defineStore('ai', () => {
 	watch(() => data.user?.id, () => {
 		clearChat()
 		chats.value = []
+		checked = false
 		resetPlan()
 		wish.value = ''
 	})
@@ -601,7 +626,7 @@ export const useAi = defineStore('ai', () => {
 		now, offset, day, plan, busy, wish, summary, planError, planning, free, plannedMinutes,
 		openPlan, setOffset, planByRules, planWithGemini, change, takeOut, putIn, acceptPlan, postponeLeft,
 		messages, answering, chatError, send, retry: respond, currentCard,
-		backend, canChat, canChoose, chatId, runId, stopping, chats, decide, stopAnswer, loadChats, openChat, deleteChat,
+		backend, canChat, canChoose, chatId, runId, stopping, chats, unread, decide, stopAnswer, loadChats, checkChats, openChat, deleteChat,
 		showCardDay, applyChanges, clearChat,
 	}
 })

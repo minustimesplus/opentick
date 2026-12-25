@@ -51,7 +51,7 @@ function bringToFront() {
 	desktop?.focusWindow?.()
 }
 
-function show(title: string, options: NotificationOptions, onClick?: () => void): Notification | null {
+export function notify(title: string, options: NotificationOptions, onClick?: () => void): Notification | null {
 	if (!canNotify()) return null
 	try {
 		const n = new Notification(title, {icon: '/favicon.svg', ...options})
@@ -158,7 +158,7 @@ export function startReminderNotifier(): () => void {
 
 	function remind(task: Task, at: number) {
 		const tag = `reminder-${task.id}-${at}`
-		const notification = show(task.title, {
+		const notification = notify(task.title, {
 			body: t('reminder'),
 			tag,
 			requireInteraction: prefs.constantReminder,
@@ -182,7 +182,7 @@ export function startReminderNotifier(): () => void {
 			if (now < c.next) continue
 			c.notification?.close()
 			c.next = now + CONSTANT_REPEAT
-			c.notification = show(task.title, {
+			c.notification = notify(task.title, {
 				body: t('reminder'),
 				tag,
 				requireInteraction: true,
@@ -211,7 +211,7 @@ export function startReminderNotifier(): () => void {
 		if (tasks.length === 0) return
 		const lines = tasks.slice(0, SUMMARY_TITLES).map(task => `• ${task.title}`)
 		if (tasks.length > SUMMARY_TITLES) lines.push(t('dailySummaryMore', {count: tasks.length - SUMMARY_TITLES}))
-		show(tasks.length === 1 ? t('dailySummaryTitleOne') : t('dailySummaryTitle', {count: tasks.length}), {body: lines.join('\n'), tag: `daily-${today}`}, () => {
+		notify(tasks.length === 1 ? t('dailySummaryTitleOne') : t('dailySummaryTitle', {count: tasks.length}), {body: lines.join('\n'), tag: `daily-${today}`}, () => {
 			router.push('/tasks/today').catch(() => {})
 		})
 	}

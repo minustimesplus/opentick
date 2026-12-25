@@ -326,6 +326,35 @@ func (c *Client) Stop(ctx context.Context, runID string) error {
 	return c.call(ctx, http.MethodPost, runPath(runID)+"/stop", struct{}{}, nil)
 }
 
+// Ask has Hermes answer one message with nobody there to approve a change, so those
+// are denied. The session is deleted afterwards.
+func (c *Client) Ask(ctx context.Context, sessionID, input, instructions string) (string, error) {
+	runID, err := c.Start(ctx, sessionID, input, instructions)
+	if err != nil {
+		return "", err
+	}
+	// Also when ctx is what ended the run.
+	cleanup := context.WithoutCancel(ctx)
+	defer func() { _ = c.DeleteSession(cleanup, sessionID) }()
+
+	var last ChatEvent
+	err = c.Stream(ctx, runID, func(e ChatEvent) {
+		if e.Type == EventApproval {
+			// One that cannot be denied expires in Hermes.
+			_ = c.Answer(ctx, runID, e.ID, false)
+		}
+		last = e
+	})
+	if err != nil {
+		_ = c.Stop(cleanup, runID)
+		return "", err
+	}
+	if last.Type != EventDone {
+		return "", fmt.Errorf("hermes: the run ended with %s", last.Type)
+	}
+	return last.Text, nil
+}
+
 // Messages returns what was said in a session, without tool calls and their results.
 func (c *Client) Messages(ctx context.Context, sessionID string) ([]ChatMessage, error) {
 	var got struct {

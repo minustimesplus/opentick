@@ -44,7 +44,10 @@ const agentChatTitleLength = 80
 const agentChatInstructions = `You are answering in the chat of OpenTick, the user's to-do app. It is %s (%s) for the user.
 In your answers, always write an existing task as [[id|title]], with its numeric id and exact title, for example [[12|Buy milk]]. OpenTick turns this into a card the user can click, check off and edit. When you list tasks, put each one alone on its own line, without a bullet, date, list or priority: the card shows those. Never write [[...]] for anything else.
 Write plain text without Markdown formatting. Answer in the language the user writes in.
-OpenTick shows the user every change you want to make and asks them to approve it, so call the tool right away instead of asking first.`
+OpenTick shows the user every change you want to make to their tasks and asks them to approve it, so call the task tools right away instead of asking first. Other apps have no such question: there, change only what the user asked for in this chat.`
+
+// agentChatOpening tells Hermes what it wrote first, since that is not in its session.
+const agentChatOpening = "\nYou started this conversation after looking for new email, and the user now answers. You wrote: %q"
 
 // AgentChat is one conversation of a user with their Hermes agent. The messages
 // stay in Hermes; this row says whose they are.
@@ -55,6 +58,10 @@ type AgentChat struct {
 	SessionID string `xorm:"varchar(100) not null unique 'session_id'" json:"-"`
 	RunID     string `xorm:"varchar(100) null INDEX 'run_id'" json:"run_id" readOnly:"true" doc:"The run that answers, or answered, the latest message."`
 	Title     string `xorm:"varchar(250) not null" json:"title" readOnly:"true" doc:"The start of the first message."`
+
+	// What Hermes started the chat with, see WatchAgentMail.
+	Opening string `xorm:"longtext null 'opening'" json:"-"`
+	Unread  bool   `xorm:"bool not null default false 'unread'" json:"unread" readOnly:"true" doc:"Whether the agent started this conversation and the user has not opened it yet."`
 
 	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the conversation started."`
 	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the last message was sent."`
@@ -161,9 +168,10 @@ func HermesError(err error) error {
 
 // HermesConnection is what a user sets up to chat with their Hermes agent.
 type HermesConnection struct {
-	Enabled bool   `json:"enabled" doc:"Whether the chat uses Hermes. Turning it off keeps the address and key."`
-	URL     string `json:"url" maxLength:"500" doc:"The address of the Hermes API server, for example http://hermes:8642. The server only connects to hosts listed in agents.hermeshosts. Empty removes the connection and forgets the key."`
-	Key     string `json:"key,omitempty" maxLength:"1000" writeOnly:"true" doc:"The API key (API_SERVER_KEY). Write-only: never returned. Leave it empty to keep the stored one."`
+	Enabled   bool   `json:"enabled" doc:"Whether the chat uses Hermes. Turning it off keeps the address and key."`
+	URL       string `json:"url" maxLength:"500" doc:"The address of the Hermes API server, for example http://hermes:8642. The server only connects to hosts listed in agents.hermeshosts. Empty removes the connection and forgets the key."`
+	WatchMail *bool  `json:"watch_mail,omitempty" doc:"Whether Hermes looks for new email every half hour during the day and asks in a new conversation what to do about it. It is told to only read. Leave it out to keep the current setting."`
+	Key       string `json:"key,omitempty" maxLength:"1000" writeOnly:"true" doc:"The API key (API_SERVER_KEY). Write-only: never returned. Leave it empty to keep the stored one."`
 }
 
 // SaveHermesConnection stores the connection of the authenticated user. One that is turned on has to work first.
@@ -215,10 +223,19 @@ func SaveHermesConnection(ctx context.Context, a web.Auth, in *HermesConnection)
 	stored.HermesURL = address
 	stored.HermesKey = key
 	stored.HermesEnabled = enabled
+	if address == "" {
+		stored.HermesWatchMail = false
+	} else if in.WatchMail != nil {
+		if *in.WatchMail && !stored.HermesWatchMail {
+			// Only mail from now on.
+			stored.HermesWatchedAt = time.Now()
+		}
+		stored.HermesWatchMail = *in.WatchMail
+	}
 	if stored.ID == 0 {
 		_, err = s.Insert(stored)
 	} else {
-		_, err = s.ID(stored.ID).Cols("hermes_url", "hermes_key", "hermes_enabled").Update(stored)
+		_, err = s.ID(stored.ID).Cols("hermes_url", "hermes_key", "hermes_enabled", "hermes_watch_mail", "hermes_watched_at").Update(stored)
 	}
 	if err != nil {
 		_ = s.Rollback()
@@ -288,6 +305,11 @@ func agentChatTitle(message string) string {
 	return string(title)
 }
 
+func newAgentSessionID() (string, error) {
+	random, err := utils.CryptoRandomString(32)
+	return "opentick-" + random, err
+}
+
 func agentChatLocation(a web.Auth, timezone string) *time.Location {
 	if timezone != "" && timezone != "Local" {
 		if loc, err := time.LoadLocation(timezone); err == nil {
@@ -329,17 +351,18 @@ func SendAgentChatMessage(ctx context.Context, a web.Auth, chatID int64, message
 		if err != nil {
 			return nil, err
 		}
-		random, err := utils.CryptoRandomString(32)
-		if err != nil {
+		chat.UserID = u.ID
+		if chat.SessionID, err = newAgentSessionID(); err != nil {
 			return nil, err
 		}
-		chat.UserID = u.ID
-		chat.SessionID = "opentick-" + random
 		chat.Title = agentChatTitle(message)
 	}
 
 	loc := agentChatLocation(a, timezone)
 	instructions := fmt.Sprintf(agentChatInstructions, time.Now().In(loc).Format("Monday, 2 January 2006, 15:04"), loc)
+	if chat.Opening != "" {
+		instructions += fmt.Sprintf(agentChatOpening, chat.Opening)
+	}
 	chat.RunID, err = client.Start(ctx, chat.SessionID, message, instructions)
 	if err != nil {
 		return nil, HermesError(err)
@@ -375,7 +398,18 @@ type AgentChatWithMessages struct {
 	Messages []hermes.ChatMessage `json:"messages" readOnly:"true" doc:"The messages, oldest first. Empty when Hermes no longer has them."`
 }
 
-// ReadAgentChat returns one of the user's chats with its messages.
+func markAgentChatRead(chatID int64) error {
+	s := db.NewSession()
+	defer s.Close()
+	// Being read is no news, so the chat keeps its place in the list.
+	if _, err := s.ID(chatID).NoAutoTime().Cols("unread").Update(&AgentChat{}); err != nil {
+		_ = s.Rollback()
+		return err
+	}
+	return s.Commit()
+}
+
+// ReadAgentChat returns one of the user's chats with its messages, which are read from then on.
 func ReadAgentChat(ctx context.Context, a web.Auth, chatID int64) (*AgentChatWithMessages, error) {
 	client, err := HermesFor(a)
 	if err != nil {
@@ -391,6 +425,17 @@ func ReadAgentChat(ctx context.Context, a web.Auth, chatID int64) (*AgentChatWit
 		Title:    stored.Title,
 		Messages: []hermes.ChatMessage{},
 	}
+	if stored.Opening != "" {
+		chat.Messages = append(chat.Messages, hermes.ChatMessage{
+			Role: "assistant",
+			Text: stored.Opening,
+		})
+	}
+	if stored.Unread {
+		if err := markAgentChatRead(stored.ID); err != nil {
+			return nil, err
+		}
+	}
 	messages, err := client.Messages(ctx, stored.SessionID)
 	if errors.Is(err, hermes.ErrNotFound) {
 		return chat, nil
@@ -398,7 +443,7 @@ func ReadAgentChat(ctx context.Context, a web.Auth, chatID int64) (*AgentChatWit
 	if err != nil {
 		return nil, HermesError(err)
 	}
-	chat.Messages = messages
+	chat.Messages = append(chat.Messages, messages...)
 	if chat.RunID != "" {
 		run, err := client.Run(ctx, chat.RunID)
 		if err != nil && !errors.Is(err, hermes.ErrNotFound) {
