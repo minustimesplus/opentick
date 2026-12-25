@@ -87,6 +87,11 @@ export function fmtTime(d: Date, hour12: boolean = prefs.hour12): string {
 	return new Intl.DateTimeFormat(intlLocale.value, {hour: '2-digit', minute: '2-digit', hour12}).format(d)
 }
 
+/** A time given as minutes since midnight of `day`; 1440 is the midnight after it. */
+export function fmtMinutes(minutes: number, day: Date): string {
+	return fmtTime(withMinutes(day, minutes >= 1440 ? 0 : minutes))
+}
+
 export function fmtHourLabel(hour: number): string {
 	const d = new Date(2000, 0, 1, hour % 24, 0)
 	if (prefs.hour12) {

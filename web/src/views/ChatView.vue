@@ -2,6 +2,7 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {ArrowUp, CalendarCheck, SquarePen} from 'lucide-vue-next'
+import PlanCard from '@/components/PlanCard.vue'
 import TaskChip from '@/components/TaskChip.vue'
 import TaskRow from '@/components/TaskRow.vue'
 import {readReply} from '@/lib/ai/mentions'
@@ -24,7 +25,7 @@ const text = ref('')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 
-const examples = computed(() => [t('chatExample1'), t('chatExample2'), t('chatExample3')])
+const examples = computed(() => [t('planMyDay'), t('chatExample1'), t('chatExample2'), t('chatExample3')])
 
 function toEnd() {
 	nextTick(() => listEl.value?.scrollTo({top: listEl.value.scrollHeight}))
@@ -70,7 +71,7 @@ function name(c: ProposedChange): string {
 	return (c.taskId ? data.tasks.get(c.taskId)?.title : c.title) ?? c.title ?? ''
 }
 
-const replies = computed(() => ai.messages.map(m => m.role === 'model' ? readReply(m.text) : []))
+const replies = computed(() => ai.messages.map(m => m.role === 'model' && !m.plan ? readReply(m.text) : []))
 
 async function apply(m: ChatMessage) {
 	const n = await ai.applyChanges(m)
@@ -89,10 +90,11 @@ async function apply(m: ChatMessage) {
 
 		<div ref="listEl" class="list">
 			<div class="col">
-				<div v-if="!ai.hasKey" class="empty">
+				<div v-if="!ai.hasKey && !ai.messages.length" class="empty">
 					<h2>{{ t('chatNeedsKey') }}</h2>
 					<p>{{ t('chatNeedsKeyHint') }}</p>
 					<button class="btn primary" @click="openSettings('aiFeatures')">{{ t('aiAddKey') }}</button>
+					<button class="example" @click="send(t('planMyDay'))">{{ t('planMyDay') }}</button>
 				</div>
 				<div v-else-if="!ai.messages.length" class="empty">
 					<h2>{{ t('chatHello') }}</h2>
@@ -122,6 +124,7 @@ async function apply(m: ChatMessage) {
 							</template>
 						</div>
 					</template>
+					<PlanCard v-if="m.plan" :card="m.plan" />
 					<div v-if="m.changes.length" class="changes">
 						<label v-for="(c, j) in m.changes" :key="j" class="change">
 							<input v-model="c.picked" type="checkbox" :disabled="m.applied">
@@ -144,11 +147,12 @@ async function apply(m: ChatMessage) {
 					</div>
 				</div>
 				<p v-if="ai.answering" class="detail" role="status">{{ t('planThinking') }}</p>
-				<p v-if="ai.chatError" class="error" role="alert">{{ ai.chatError }} <button class="link" @click="ai.retry()">{{ t('chatRetry') }}</button></p>
+				<p v-if="ai.chatError" class="error" role="alert">{{ ai.chatError }} <button v-if="!ai.hasKey" class="link" @click="openSettings('aiFeatures')">{{ t('aiAddKey') }}</button>
+					<button v-else class="link" @click="ai.retry()">{{ t('chatRetry') }}</button></p>
 			</div>
 		</div>
 
-		<form v-if="ai.hasKey" class="col compose" @submit.prevent="send()">
+		<form class="col compose" @submit.prevent="send()">
 			<textarea
 				ref="inputEl"
 				v-model="text"

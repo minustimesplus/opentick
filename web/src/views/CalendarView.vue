@@ -3,7 +3,7 @@ import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {
 	AlertCircle, Archive, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, ExternalLink, Inbox, ListTodo, MapPin, Menu,
-	MoreHorizontal, PanelLeft, Pencil, Plus, Repeat,
+	MoreHorizontal, PanelLeft, Pencil, Plus, Repeat, Sparkles,
 } from 'lucide-vue-next'
 import TimeGrid from '@/components/calendar/TimeGrid.vue'
 import MonthGrid from '@/components/calendar/MonthGrid.vue'
@@ -18,6 +18,7 @@ import type {CalendarSubscription, Task} from '@/api/types'
 import {useData} from '@/stores/data'
 import {AGENDA_DAYS, calendarColor, eventRangeFor, useCalendars, type CalendarStatus, type CalEvent} from '@/stores/calendars'
 import {useShortcuts} from '@/lib/shortcuts'
+import {featureOn} from '@/lib/features'
 import {prefs} from '@/lib/prefs'
 import {t} from '@/lib/i18n'
 import {
@@ -314,6 +315,10 @@ const sidebarOpen = computed({
 	},
 })
 
+const planButton = computed(() => featureOn('ai'))
+/** Whether the plan button floats over the grid and not over the arrange panel. */
+const planOverGrid = computed(() => planButton.value && (isMobile.value || !arrangeOpen.value))
+
 function pickDay(d: Date) {
 	anchor.value = d
 	sheetOpen.value = false
@@ -395,7 +400,7 @@ const addDefaults = computed(() => {
 </script>
 
 <template>
-	<div class="cal-view">
+	<div class="cal-view" :class="{'plan-over-grid': planOverGrid}">
 		<div v-if="sidebarOpen && isMobile" class="sheet-backdrop" @click="sheetOpen = false" />
 		<aside v-if="sidebarOpen" class="cal-side" :class="{sheet: isMobile}">
 			<MiniMonth :selected="anchor" :tasks="data.openTasks" :range-start="range.start" :range-end="mode === 'month' ? range.start : range.end" @pick="pickDay" />
@@ -499,7 +504,7 @@ const addDefaults = computed(() => {
 			</div>
 		</section>
 
-		<aside v-if="arrangeOpen && !isMobile" class="arrange" @dragover.prevent @drop.prevent="onArrangeDrop">
+		<aside v-if="arrangeOpen && !isMobile" class="arrange" :class="{'with-plan': planButton}" @dragover.prevent @drop.prevent="onArrangeDrop">
 			<div class="ar-head">{{ t('unscheduled') }} <span class="muted">{{ unscheduled.length }}</span></div>
 			<div class="ar-hint">{{ t('dragHint') }}</div>
 			<div class="ar-list">
@@ -519,6 +524,10 @@ const addDefaults = computed(() => {
 				</div>
 			</div>
 		</aside>
+
+		<RouterLink v-if="planButton" to="/plan" class="plan-btn" :title="t('planMyDay')" :aria-label="t('planMyDay')">
+			<Sparkles :size="18" />
+		</RouterLink>
 
 		<Popover v-if="pop === 'date'" :anchor="titleEl" placement="bottom-start" @close="pop = null">
 			<div class="go-date">
@@ -591,6 +600,38 @@ const addDefaults = computed(() => {
 	padding: 16px 12px;
 	border-right: 1px solid var(--border);
 	overflow: auto;
+}
+
+/* The grids add this below their content, so it can scroll clear of the button. */
+.plan-over-grid {
+	--calendar-foot: 64px;
+}
+
+/* Below the phone sheet and its backdrop (20). */
+.plan-btn {
+	position: absolute;
+	bottom: 12px;
+	right: 20px;
+	z-index: 10;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--border-strong);
+	border-radius: 50%;
+	background: var(--bg-elev);
+	color: var(--accent);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.plan-btn:hover {
+	background: var(--bg-hover);
+}
+
+.plan-btn:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }
 
 .side-sep {
@@ -854,6 +895,11 @@ h1 {
 	padding: 0 8px 12px;
 }
 
+/* Room for the plan button, so it never covers the last row. */
+.arrange.with-plan .ar-list {
+	padding-bottom: 60px;
+}
+
 .ar-row {
 	display: flex;
 	align-items: flex-start;
@@ -1060,6 +1106,12 @@ h1 {
 
 	.side-row {
 		height: 42px;
+	}
+
+	.plan-btn {
+		right: 12px;
+		width: 44px;
+		height: 44px;
 	}
 }
 

@@ -1088,6 +1088,7 @@ const today0 = computed(() => startOfDay(now.value))
 
 .tg-body {
 	flex: 1;
+	padding-bottom: var(--calendar-foot, 0);
 	overflow-y: auto;
 	overflow-x: hidden;
 	position: relative;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
-import {ChartPie, CircleArrowDown, Cloud, CalendarCheck, MessageSquare, RefreshCw, Settings, LogOut, Sparkles} from 'lucide-vue-next'
+import {ChartPie, CircleArrowDown, Cloud, RefreshCw, Settings, LogOut, Sparkles} from 'lucide-vue-next'
 import Popover from './Popover.vue'
 import LocalAccountDialog from './LocalAccountDialog.vue'
 import UserAvatar from './UserAvatar.vue'
@@ -28,7 +28,7 @@ import {splitEmoji} from '@/lib/tasks'
 import {toast} from '@/lib/toast'
 import {permissionLabel} from './collab/permissions'
 import type {ProjectInvitation} from '@/api/types'
-import {aiAvailable, featureOn} from '@/lib/features'
+import {chatAvailable, featureOn} from '@/lib/features'
 import {prefs, type Feature} from '@/lib/prefs'
 import {moveKey, orderKeys} from '@/lib/navOrder'
 import {isMobile} from '@/lib/viewport'
@@ -44,8 +44,7 @@ const router = useRouter()
 const avatarEl = ref<HTMLElement | null>(null)
 const bellEl = ref<HTMLElement | null>(null)
 const helpEl = ref<HTMLElement | null>(null)
-const aiEl = ref<HTMLElement | null>(null)
-const menu = ref<'avatar' | 'ai' | 'bell' | 'help' | 'local' | null>(null)
+const menu = ref<'avatar' | 'bell' | 'help' | 'local' | null>(null)
 
 const allItems = computed(() => [
 	{key: 'tasks', icon: TasksIcon, to: lastTasksList.value, active: route.path.startsWith('/tasks'), title: t('lists')},
@@ -314,18 +313,17 @@ const shortcuts = computed(() => allShortcuts
 			<UserAvatar :size="30" />
 			<span v-if="data.local" class="local-badge"><Cloud :size="10" :stroke-width="2.6" /></span>
 		</button>
-		<button
-			v-if="aiAvailable && featureOn('ai')"
-			ref="aiEl"
+		<RouterLink
+			v-if="chatAvailable && featureOn('ai')"
+			to="/chat"
 			class="rail-btn"
-			:class="{active: menu === 'ai' || route.path === '/plan' || route.path === '/chat'}"
-			:title="t('featAi')"
-			:aria-label="t('featAi')"
-			aria-haspopup="menu"
-			@click="menu = 'ai'"
+			:class="{active: route.path === '/chat'}"
+			:title="t('aiChat')"
+			:aria-label="t('aiChat')"
+			draggable="false"
 		>
 			<Sparkles :size="22" :stroke-width="2.2" />
-		</button>
+		</RouterLink>
 		<RouterLink
 			v-for="i in items"
 			:key="i.key"
@@ -371,13 +369,6 @@ const shortcuts = computed(() => allShortcuts
 				<button class="menu-item" @click="menu = null; router.push('/statistics')"><ChartPie :size="16" /> {{ t('statistics') }}</button>
 				<div class="menu-sep" />
 				<button class="menu-item danger" @click="logout"><LogOut :size="16" /> {{ t('logout') }}</button>
-			</div>
-		</Popover>
-
-		<Popover v-if="menu === 'ai'" :anchor="aiEl" :placement="placement" @close="menu = null">
-			<div class="menu">
-				<button class="menu-item" @click="menu = null; router.push('/plan')"><CalendarCheck :size="16" /> {{ t('planMyDay') }}</button>
-				<button class="menu-item" @click="menu = null; router.push('/chat')"><MessageSquare :size="16" /> {{ t('aiChat') }}</button>
 			</div>
 		</Popover>
 

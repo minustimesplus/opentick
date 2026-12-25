@@ -30,7 +30,7 @@ import {dispatchKey, useShortcuts} from './lib/shortcuts'
 import {redo, undo} from './lib/history'
 import {clearTaskTime, nextWeek, pickTaskDate, setTaskDay, setTaskPriority, targetTaskId, today, togglePin, tomorrow, trashTask} from './lib/taskActions'
 import {toast} from './lib/toast'
-import {aiAvailable, featureOn, routeAllowed} from './lib/features'
+import {chatAvailable, featureOn, routeAllowed} from './lib/features'
 import {ownWindowControls} from './lib/desktop'
 import {applyDisplayPrefs, applyTheme} from './lib/theme'
 import {startReminderNotifier} from './lib/reminderNotifier'
@@ -183,8 +183,7 @@ useShortcuts({
 	goMatrix: go('/matrix'),
 	goAi: () => {
 		if (!featureOn('ai')) return false
-		if (aiAvailable) router.push('/plan')
-		else openSettings('aiFeatures')
+		router.push(chatAvailable ? '/chat' : '/plan')
 	},
 	goSearch: go('/search'),
 	goSettings: () => openSettings(),

@@ -4,13 +4,15 @@ import {useRouter} from 'vue-router'
 import {CalendarArrowUp, Lock, LockOpen, MessageSquare, Plus, RefreshCw, Sparkles, X} from 'lucide-vue-next'
 import SettingSelect from '@/components/settings/SettingSelect.vue'
 import {conflicts, MAX_LENGTH, MIN_LENGTH, STEP, type Block} from '@/lib/ai/planner'
-import {fmtLongDate, fmtTime, withMinutes} from '@/lib/dates'
+import {fmtLongDate, fmtMinutes} from '@/lib/dates'
+import {chatAvailable, geminiAvailable} from '@/lib/features'
 import {undo} from '@/lib/history'
 import {t} from '@/lib/i18n'
 import {prefs} from '@/lib/prefs'
 import {level, PRIORITY_COLORS} from '@/lib/tasks'
 import {toast} from '@/lib/toast'
 import {openSettings, openTaskDrawer, ui} from '@/lib/ui'
+import {isMobile} from '@/lib/viewport'
 import {useAi} from '@/stores/ai'
 import {useCalendars} from '@/stores/calendars'
 import {useData} from '@/stores/data'
@@ -26,6 +28,7 @@ const SCALE = 1.2
 const loading = ref(true)
 const accepting = ref(false)
 const gridEl = ref<HTMLElement | null>(null)
+const bodyEl = ref<HTMLElement | null>(null)
 
 const nowTimer = window.setInterval(() => {
 	ai.now = new Date()
@@ -37,7 +40,9 @@ onMounted(async () => {
 	loading.value = false
 	await nextTick()
 	const first = Math.min(prefs.planStart, ...ai.plan.blocks.map(b => b.start))
-	gridEl.value?.scrollTo({top: (first - range.value.start) * SCALE - 12})
+	// On phones the timeline scrolls together with the options below it.
+	const scroller = isMobile.value ? bodyEl.value : gridEl.value
+	scroller?.scrollTo({top: (first - range.value.start) * SCALE - 12})
 })
 // The settings dialog may have saved or removed the key.
 watch(() => ui.settings, () => ai.loadStatus())
@@ -48,7 +53,7 @@ onBeforeUnmount(() => {
 	calendars.leave()
 })
 
-const time = (minutes: number) => minutes >= 1440 ? fmtTime(withMinutes(ai.day, 0)) : fmtTime(withMinutes(ai.day, minutes))
+const time = (minutes: number) => fmtMinutes(minutes, ai.day)
 const length = (minutes: number) => {
 	const h = Math.floor(minutes / 60)
 	const m = minutes % 60
@@ -215,13 +220,13 @@ async function postpone() {
 				<button :class="{on: ai.offset === 1}" :aria-pressed="ai.offset === 1" @click="ai.setOffset(1)">{{ t('tomorrow') }}</button>
 			</div>
 			<span class="spacer" />
-			<button class="icon-btn" :title="t('aiChat')" :aria-label="t('aiChat')" @click="router.push('/chat')"><MessageSquare :size="17" /></button>
+			<button v-if="chatAvailable" class="icon-btn" :title="t('aiChat')" :aria-label="t('aiChat')" @click="router.push('/chat')"><MessageSquare :size="17" /></button>
 			<button class="btn" :title="t('planAgainHint')" @click="ai.planByRules()"><RefreshCw :size="14" /> {{ t('planAgain') }}</button>
 			<button class="btn primary" :disabled="!ai.plan.blocks.length || accepting || ai.planning" @click="accept">{{ t('planAccept') }}</button>
 		</header>
 
 		<div v-if="loading" class="loading muted">{{ t('planLoading') }}</div>
-		<div v-else class="body">
+		<div v-else ref="bodyEl" class="body">
 			<div ref="gridEl" class="timeline">
 				<div class="grid" :style="{height: `${(range.end - range.start) * SCALE}px`}">
 					<div v-for="m in hourLines" :key="m" class="hour" :style="{top: `${(m - range.start) * SCALE}px`}"><span>{{ time(m) }}</span></div>
@@ -284,6 +289,7 @@ async function postpone() {
 					<p v-if="ai.planError" class="warn" role="alert">{{ ai.planError }}</p>
 					<p v-if="ai.summary" class="summary" role="status">{{ ai.summary }}</p>
 				</section>
+				<p v-else-if="!geminiAvailable" class="muted hint">{{ t('planByRules') }}</p>
 				<p v-else class="muted hint">
 					{{ t('planNoKey') }}
 					<button class="link" @click="openSettings('aiFeatures')">{{ t('aiAddKey') }}</button>
@@ -695,6 +701,37 @@ section > .input {
 
 	.title .muted {
 		display: none;
+	}
+}
+
+/* Phones: the options move under the timeline and the toolbar wraps. */
+@media (max-width: 767px) {
+	.head {
+		flex-wrap: wrap;
+		padding: 10px 12px;
+	}
+
+	.body {
+		display: block;
+		overflow-y: auto;
+	}
+
+	.timeline {
+		overflow: visible;
+		padding: 14px 12px 20px;
+	}
+
+	.side {
+		width: auto;
+		overflow: visible;
+		border-top: 1px solid var(--border);
+		border-left: 0;
+	}
+}
+
+@media (hover: none) {
+	.tool {
+		opacity: 1;
 	}
 }
 </style>

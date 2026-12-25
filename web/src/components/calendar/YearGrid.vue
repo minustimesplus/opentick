@@ -66,7 +66,7 @@ const today = startOfDay(new Date())
 	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
 	gap: 20px 28px;
 	height: 100%;
-	padding: 12px 20px 24px;
+	padding: 12px 20px max(24px, var(--calendar-foot, 0px));
 	overflow-y: auto;
 	user-select: none;
 }
