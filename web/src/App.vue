@@ -183,7 +183,7 @@ useShortcuts({
 	goMatrix: go('/matrix'),
 	goAi: () => {
 		if (!featureOn('ai')) return false
-		router.push(chatAvailable ? '/chat' : '/plan')
+		router.push(chatAvailable.value ? '/chat' : '/plan')
 	},
 	goSearch: go('/search'),
 	goSettings: () => openSettings(),

@@ -6,7 +6,7 @@ import {defineStore} from 'pinia'
 import {computed, reactive, ref} from 'vue'
 import {api, fetchAll} from '@/api/client'
 import type {AgentConfig, AgentDispatch, AgentKind, ProjectAgentSettings, Task} from '@/api/types'
-import {featureOn} from '@/lib/features'
+import {featureOn, setHermesOn} from '@/lib/features'
 import {useData} from './data'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
@@ -34,6 +34,11 @@ export const useAgents = defineStore('agents', () => {
 			: !!c.instinct_email && c.mailer_enabled
 	}
 
+	function takeConfig(value: AgentConfig | null) {
+		config.value = value
+		setHermesOn(!!value?.hermes_available && !!value.hermes_enabled && !!value.hermes_key_set)
+	}
+
 	async function load(): Promise<void> {
 		if (!enabled.value) return
 		loading ??= (async () => {
@@ -43,7 +48,7 @@ export const useAgents = defineStore('agents', () => {
 					fetchAll<ProjectAgentSettings>('/agents/projects'),
 					fetchAll<AgentDispatch>('/agents/dispatches'),
 				])
-				config.value = cfg
+				takeConfig(cfg)
 				lists.clear()
 				for (const s of settings) lists.set(s.project_id, s)
 				latest.clear()
@@ -59,18 +64,28 @@ export const useAgents = defineStore('agents', () => {
 
 	/** Forgets everything, e.g. on sign out, so the next account starts clean. */
 	function clear() {
-		config.value = null
+		takeConfig(null)
 		lists.clear()
 		latest.clear()
 	}
 
 	async function saveConfig(patch: Partial<AgentConfig>): Promise<boolean> {
 		try {
-			config.value = await api<AgentConfig>('PUT', '/agents/config', {body: {...config.value, ...patch}})
+			takeConfig(await api<AgentConfig>('PUT', '/agents/config', {body: {...config.value, ...patch}}))
 			return true
 		} catch (e) {
 			toast((e as Error).message)
 			return false
+		}
+	}
+
+	/** Connects to a Hermes agent, which the server tries first. Returns what went wrong, or ''. */
+	async function saveHermes(connection: {url: string, enabled: boolean, key?: string}): Promise<string> {
+		try {
+			takeConfig(await api<AgentConfig>('PUT', '/agents/chat/config', {body: connection}))
+			return ''
+		} catch (e) {
+			return (e as Error).message
 		}
 	}
 
@@ -144,5 +159,5 @@ export const useAgents = defineStore('agents', () => {
 		}
 	}
 
-	return {config, lists, latest, enabled, ready, load, clear, saveConfig, rotateInboundAddress, listSettings, listAgent, saveListSettings, preview, send, history, afterTaskCreated}
+	return {config, lists, latest, enabled, ready, load, clear, saveConfig, saveHermes, rotateInboundAddress, listSettings, listAgent, saveListSettings, preview, send, history, afterTaskCreated}
 })

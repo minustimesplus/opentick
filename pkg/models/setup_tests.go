@@ -91,6 +91,7 @@ func SetupTests() {
 		"agent_configs",
 		"project_agent_settings",
 		"agent_dispatches",
+		"agent_chats",
 		"inbound_mail_messages",
 		"saved_filters",
 		"subscriptions",

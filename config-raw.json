@@ -438,6 +438,16 @@
             ]
         },
         {
+            "key": "agents",
+            "children": [
+                {
+                    "key": "hermeshosts",
+                    "default_value": "",
+                    "comment": "Comma-separated `host:port` pairs of the Hermes agents users may chat with, for example `hermes:8642`. OpenTick only ever connects to these, so users can't make it call other machines on your network. Leave empty to turn the Hermes chat off. See docs/hermes.md."
+                }
+            ]
+        },
+        {
             "key": "log",
             "children": [
                 {

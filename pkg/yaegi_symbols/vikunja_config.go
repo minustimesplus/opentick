@@ -10,6 +10,7 @@ import (
 func init() {
 	Symbols["code.vikunja.io/api/pkg/config/config"] = map[string]reflect.Value{
 		// function, constant and variable definitions
+		"AgentsHermesHosts":                          reflect.ValueOf(config.AgentsHermesHosts),
 		"AuditEnabled":                               reflect.ValueOf(config.AuditEnabled),
 		"AuditLogfile":                               reflect.ValueOf(config.AuditLogfile),
 		"AuditRotationMaxAge":                        reflect.ValueOf(config.AuditRotationMaxAge),

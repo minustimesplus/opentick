@@ -201,6 +201,7 @@ func DeleteUser(s *xorm.Session, u *user.User) (err error) {
 		{"invitee_id", &ProjectInvitation{}},
 		{"user_id", &AgentConfig{}},
 		{"created_by_id", &AgentDispatch{}},
+		{"user_id", &AgentChat{}},
 	}
 
 	for _, entity := range relatedEntities {

@@ -47,6 +47,7 @@ func GetTables() []interface{} {
 		&AgentConfig{},
 		&ProjectAgentSettings{},
 		&AgentDispatch{},
+		&AgentChat{},
 		&InboundMailMessage{},
 		&ProjectAncestor{},
 		&Task{},

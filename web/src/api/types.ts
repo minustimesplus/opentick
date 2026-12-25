@@ -415,6 +415,36 @@ export interface AgentConfig {
 	inbound_senders: string
 	/** List emailed tasks without a list go to; 0 for the default list. */
 	inbound_project_id: number
+	/** The hermes_ fields are read-only here, and missing on older servers; PUT /agents/chat/config changes them. */
+	hermes_available?: boolean
+	hermes_enabled?: boolean
+	hermes_url?: string
+	hermes_key_set?: boolean
+}
+
+/** One conversation with the user's Hermes agent. */
+export interface AgentChat {
+	id: number
+	run_id: string
+	title: string
+	updated: string
+}
+
+export interface AgentChatWithMessages extends Omit<AgentChat, 'updated'> {
+	/** Whether the last message is still being answered. */
+	running: boolean
+	messages: {role: 'user' | 'assistant', text: string}[]
+}
+
+/** One step of an answer, see ChatEvent in pkg/modules/hermes. */
+export interface AgentChatEvent {
+	type: 'text' | 'tool' | 'approval' | 'approval_settled' | 'done' | 'stopped' | 'error'
+	text?: string
+	id?: string
+	tool?: string
+	state?: 'started' | 'done' | 'failed'
+	arguments?: Record<string, unknown>
+	detail?: string
 }
 
 /** AI settings of one list. */
