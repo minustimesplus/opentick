@@ -152,7 +152,7 @@ func agentsConfigRead(ctx context.Context, in *struct {
 	// the ETag, a client that cached the config while the mailer was off keeps
 	// getting 304s and says Instinct can't be reached after the mailer is set up.
 	return conditionalReadResponseWithState(&in.Params, cfg, cfg.Updated, maxPermission,
-		fmt.Sprintf("m%t-i%t-%s", cfg.MailerEnabled, cfg.InboundEnabled, cfg.InboundAddress))
+		fmt.Sprintf("m%t-i%t-h%t-%s", cfg.MailerEnabled, cfg.InboundEnabled, cfg.HermesAvailable, cfg.InboundAddress))
 }
 
 func agentsInboundAddressRotate(ctx context.Context, _ *struct{}) (*singleBody[models.AgentConfig], error) {

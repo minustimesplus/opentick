@@ -34,6 +34,7 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	vmail "code.vikunja.io/api/pkg/mail"
+	"code.vikunja.io/api/pkg/modules/hermes"
 	"code.vikunja.io/api/pkg/richtext"
 	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/web"
@@ -92,6 +93,13 @@ type AgentConfig struct {
 	InboundSenders   string `xorm:"text null 'inbound_senders'" json:"inbound_senders" maxLength:"2000" doc:"Comma-separated addresses allowed to email the inbound address. Your account email and the Instinct address are always allowed. A domain like @example.com allows every address of it."`
 	InboundProjectID int64  `xorm:"bigint not null default 0 'inbound_project_id'" json:"inbound_project_id" doc:"The list tasks emailed without a list go to. 0 means your default list."`
 
+	// Saved through PUT /agents/chat/config only, so clients that don't know these fields can't clear them.
+	HermesURL       string `xorm:"varchar(500) null 'hermes_url'" json:"hermes_url" readOnly:"true" doc:"The address of the Hermes agent you chat with. Change it through PUT /agents/chat/config."`
+	HermesKey       string `xorm:"text null 'hermes_key'" json:"-"`
+	HermesKeySet    bool   `xorm:"-" json:"hermes_key_set" readOnly:"true" doc:"Whether a Hermes API key is stored. The key itself is never returned."`
+	HermesEnabled   bool   `xorm:"bool not null default false 'hermes_enabled'" json:"hermes_enabled" readOnly:"true" doc:"Whether you turned the Hermes chat on."`
+	HermesAvailable bool   `xorm:"-" json:"hermes_available" readOnly:"true" doc:"Whether this server allows connecting to a Hermes agent (agents.hermeshosts)."`
+
 	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the config was first saved."`
 	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the config was last saved."`
 
@@ -119,6 +127,9 @@ func getAgentConfig(s *xorm.Session, userID int64) (*AgentConfig, error) {
 func (c *AgentConfig) fillComputed() {
 	c.ClaudeTokenSet = c.ClaudeToken != ""
 	c.ClaudeToken = ""
+	c.HermesKeySet = c.HermesKey != ""
+	c.HermesKey = ""
+	c.HermesAvailable = hermes.Available()
 	c.DefaultSystemPrompt = DefaultAgentSystemPrompt
 	c.MailerEnabled = config.MailerEnabled.GetBool()
 	c.InboundEnabled = InboundMailEnabled()

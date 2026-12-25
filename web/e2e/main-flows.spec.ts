@@ -309,7 +309,7 @@ test('hides the planner when AI is turned off', async ({page}) => {
 
 test('plans the day from the chat without a Gemini key', async ({page}) => {
 	await addTask(page, 'Write the report tomorrow !high')
-	await addTask(page, 'Water the plants tomorrow')
+	await addTask(page, 'Repair the bike tomorrow')
 	await fakeDesktop(page, {hasKey: false})
 	await page.goto('/calendar')
 	await page.getByRole('link', {name: 'Chat'}).click()
@@ -320,14 +320,14 @@ test('plans the day from the chat without a Gemini key', async ({page}) => {
 	await expect(card).toContainText('Tomorrow')
 	const report = card.locator('li').filter({hasText: 'Write the report'})
 	await expect(report).toContainText(/\d:\d\d/)
-	await expect(card.locator('li').filter({hasText: 'Water the plants'})).toContainText(/\d:\d\d/)
+	await expect(card.locator('li').filter({hasText: 'Repair the bike'})).toContainText(/\d:\d\d/)
 	await expect(card).toContainText('was not used')
 
 	// Changes in the planner show on the card.
 	await card.getByRole('button', {name: 'Open planner'}).click()
 	await expect(page.getByRole('button', {name: 'Tomorrow'})).toHaveAttribute('aria-pressed', 'true')
-	await page.locator('.block').filter({hasText: 'Water the plants'}).hover()
-	await page.locator('.block').filter({hasText: 'Water the plants'}).getByRole('button', {name: 'Take out of the plan'}).click()
+	await page.locator('.block').filter({hasText: 'Repair the bike'}).hover()
+	await page.locator('.block').filter({hasText: 'Repair the bike'}).getByRole('button', {name: 'Take out of the plan'}).click()
 	await page.getByRole('button', {name: 'Chat'}).click()
 	await expect(card).toContainText('Not in the plan')
 
@@ -340,7 +340,7 @@ test('plans the day from the chat without a Gemini key', async ({page}) => {
 	await page.getByRole('button', {name: 'Tomorrow'}).click()
 	// With a time of its own the report is a fixed entry now, and the other task still needs one.
 	await expect(page.locator('.busy').filter({hasText: 'Write the report'})).toBeVisible()
-	await expect(page.locator('.block').filter({hasText: 'Water the plants'})).toBeVisible()
+	await expect(page.locator('.block').filter({hasText: 'Repair the bike'})).toBeVisible()
 })
 
 test('gives the wish to Gemini and leaves questions to the chat', async ({page}) => {

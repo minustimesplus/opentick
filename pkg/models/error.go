@@ -3765,6 +3765,138 @@ func (err ErrAgentMailerDisabled) HTTPError() web.HTTPError {
 	}
 }
 
+// ErrHermesHostNotAllowed represents an error where a Hermes address is not one the server may connect to.
+type ErrHermesHostNotAllowed struct{}
+
+// IsErrHermesHostNotAllowed checks if an error is ErrHermesHostNotAllowed.
+func IsErrHermesHostNotAllowed(err error) bool {
+	_, ok := err.(ErrHermesHostNotAllowed)
+	return ok
+}
+
+func (err ErrHermesHostNotAllowed) Error() string {
+	return "The Hermes address is not in agents.hermeshosts"
+}
+
+// ErrCodeHermesHostNotAllowed holds the unique world-error code of this error
+const ErrCodeHermesHostNotAllowed = 25006
+
+// HTTPError holds the http error description
+func (err ErrHermesHostNotAllowed) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusBadRequest,
+		Code:     ErrCodeHermesHostNotAllowed,
+		Message:  "This server may not connect to that address. Whoever runs it has to add it to agents.hermeshosts first.",
+	}
+}
+
+// ErrHermesUnreachable represents an error where the Hermes agent did not answer as expected.
+type ErrHermesUnreachable struct {
+	KeyRefused bool
+}
+
+// IsErrHermesUnreachable checks if an error is ErrHermesUnreachable.
+func IsErrHermesUnreachable(err error) bool {
+	_, ok := err.(ErrHermesUnreachable)
+	return ok
+}
+
+func (err ErrHermesUnreachable) Error() string {
+	return fmt.Sprintf("Hermes could not be reached [KeyRefused: %t]", err.KeyRefused)
+}
+
+// ErrCodeHermesUnreachable holds the unique world-error code of this error
+const ErrCodeHermesUnreachable = 25007
+
+// HTTPError holds the http error description
+func (err ErrHermesUnreachable) HTTPError() web.HTTPError {
+	msg := "Hermes did not answer. Check that it is running and that the address is right."
+	if err.KeyRefused {
+		msg = "Hermes refused the API key."
+	}
+	// Not a 502: proxies in front of OpenTick replace the body of those.
+	return web.HTTPError{
+		HTTPCode: http.StatusFailedDependency,
+		Code:     ErrCodeHermesUnreachable,
+		Message:  msg,
+	}
+}
+
+// ErrAgentChatDoesNotExist represents an error where a chat or run does not exist, or belongs to someone else.
+type ErrAgentChatDoesNotExist struct{}
+
+// IsErrAgentChatDoesNotExist checks if an error is ErrAgentChatDoesNotExist.
+func IsErrAgentChatDoesNotExist(err error) bool {
+	_, ok := err.(ErrAgentChatDoesNotExist)
+	return ok
+}
+
+func (err ErrAgentChatDoesNotExist) Error() string {
+	return "The chat does not exist"
+}
+
+// ErrCodeAgentChatDoesNotExist holds the unique world-error code of this error
+const ErrCodeAgentChatDoesNotExist = 25008
+
+// HTTPError holds the http error description
+func (err ErrAgentChatDoesNotExist) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusNotFound,
+		Code:     ErrCodeAgentChatDoesNotExist,
+		Message:  "This chat does not exist.",
+	}
+}
+
+// ErrAgentChatBusy represents an error where a message is sent while the agent is still answering.
+type ErrAgentChatBusy struct{}
+
+// IsErrAgentChatBusy checks if an error is ErrAgentChatBusy.
+func IsErrAgentChatBusy(err error) bool {
+	_, ok := err.(ErrAgentChatBusy)
+	return ok
+}
+
+func (err ErrAgentChatBusy) Error() string {
+	return "The agent is still answering in this chat"
+}
+
+// ErrCodeAgentChatBusy holds the unique world-error code of this error
+const ErrCodeAgentChatBusy = 25009
+
+// HTTPError holds the http error description
+func (err ErrAgentChatBusy) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeAgentChatBusy,
+		Message:  "Hermes is still working on the last message. Wait for it or stop it first.",
+	}
+}
+
+// ErrAgentApprovalGone represents an error where a request was already answered or has expired.
+type ErrAgentApprovalGone struct{}
+
+// IsErrAgentApprovalGone checks if an error is ErrAgentApprovalGone.
+func IsErrAgentApprovalGone(err error) bool {
+	_, ok := err.(ErrAgentApprovalGone)
+	return ok
+}
+
+func (err ErrAgentApprovalGone) Error() string {
+	return "The approval request is no longer open"
+}
+
+// ErrCodeAgentApprovalGone holds the unique world-error code of this error
+const ErrCodeAgentApprovalGone = 25010
+
+// HTTPError holds the http error description
+func (err ErrAgentApprovalGone) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeAgentApprovalGone,
+		Message:  "This request was already answered or has expired.",
+	}
+}
+
 // =============================
 // Contact errors
 // =============================

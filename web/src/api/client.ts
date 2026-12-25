@@ -4,6 +4,7 @@
 // app keeps working without a connection through ./offline.
 
 import {isLocal} from '@/lib/localMode'
+import {readEvents} from '@/lib/events'
 import {offlineApi, offlineEnabled} from './offline'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v2'
@@ -60,6 +61,9 @@ export interface RequestOptions {
 	auth?: boolean
 	/** Return the response body as a Blob instead of parsed JSON. */
 	blob?: boolean
+	/** Ask for server-sent events, see apiEvents. */
+	events?: boolean
+	signal?: AbortSignal
 }
 
 function buildUrl(path: string, query?: Record<string, QueryValue>) {
@@ -140,7 +144,9 @@ async function isApiError(res: Response): Promise<boolean> {
 }
 
 async function sendRaw(method: string, path: string, opts: RequestOptions): Promise<Response> {
-	const headers: Record<string, string> = {Accept: opts.blob ? '*/*' : 'application/json'}
+	const headers: Record<string, string> = {
+		Accept: opts.blob ? '*/*' : opts.events ? 'text/event-stream' : 'application/json',
+	}
 	if (opts.auth !== false && token) headers.Authorization = `Bearer ${token}`
 	let body: BodyInit | undefined
 	if (opts.body instanceof FormData) {
@@ -150,7 +156,13 @@ async function sendRaw(method: string, path: string, opts: RequestOptions): Prom
 		headers['Content-Type'] = opts.contentType ?? 'application/json'
 		body = JSON.stringify(opts.body)
 	}
-	return fetch(buildUrl(path, opts.query), {method, headers, body, credentials: 'include'})
+	return fetch(buildUrl(path, opts.query), {
+		method,
+		headers,
+		body,
+		credentials: 'include',
+		signal: opts.signal,
+	})
 }
 
 function tokenExpiresSoon(): boolean {
@@ -174,6 +186,27 @@ export async function api<T = unknown>(method: string, path: string, opts: Reque
 
 /** Sends a request to the server, whatever the offline mode thinks of the connection. */
 export async function serverApi<T = unknown>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+	const res = await request(method, path, opts)
+	if (res.status === 204 || res.status === 304) return undefined as T
+	if (opts.blob) return await res.blob() as T
+	const text = await res.text()
+	return (text ? JSON.parse(text) : undefined) as T
+}
+
+/**
+ * Reads an endpoint that streams JSON as server-sent events. Resolves when the
+ * stream ends. EventSource can't do this: it sends no Authorization header.
+ */
+export async function apiEvents<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal): Promise<void> {
+	const res = await request('GET', path, {
+		events: true,
+		signal,
+	})
+	if (res.body) await readEvents(res.body, data => onEvent(JSON.parse(data) as T))
+}
+
+/** Sends a request with a fresh token and throws an ApiError unless it succeeds. */
+async function request(method: string, path: string, opts: RequestOptions): Promise<Response> {
 	// Access tokens are short-lived (10 min); renew them before they lapse.
 	if (opts.auth !== false && tokenExpiresSoon()) await tryRefresh()
 	let res = await send(method, path, opts)
@@ -198,10 +231,7 @@ export async function serverApi<T = unknown>(method: string, path: string, opts:
 		}
 		throw new ApiError(res.status, message, code)
 	}
-	if (res.status === 204 || res.status === 304) return undefined as T
-	if (opts.blob) return await res.blob() as T
-	const text = await res.text()
-	return (text ? JSON.parse(text) : undefined) as T
+	return res
 }
 
 export interface Paginated<T> {

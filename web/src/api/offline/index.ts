@@ -413,6 +413,8 @@ function observe(m: string, path: string, opts: RequestOptions, res: unknown) {
 			}
 			schedulePull()
 		}
+		// Conversations with the agent stay on the server.
+		if (p.startsWith('/agents/chat/')) return
 		if (!modeled(p)) cachePut(cacheKey(p, opts.query), res)
 		else if (replica) {
 			try {

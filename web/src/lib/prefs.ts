@@ -84,6 +84,8 @@ export interface Prefs {
 	matrixOrder: Record<number, number[]>
 	/** Gemini model for the desktop app's planner and chat; empty uses DEFAULT_MODEL (lib/ai/gemini.ts). */
 	aiModel: string
+	/** Who answers in the chat when both are set up; empty is Hermes. */
+	aiChatWith: '' | 'hermes' | 'gemini'
 	/** Plan my day: the hours to plan in (minutes since midnight) and the pause between tasks. */
 	planStart: number
 	planEnd: number
@@ -211,6 +213,7 @@ const defaults: Prefs = {
 	matrixRules: {},
 	matrixOrder: {},
 	aiModel: '',
+	aiChatWith: '',
 	planStart: 9 * 60,
 	planEnd: 18 * 60,
 	planGap: 0,

@@ -150,6 +150,8 @@ const (
 	InboundMailAddress       Key = `inboundmail.address`
 	InboundMailPollInterval  Key = `inboundmail.pollinterval`
 
+	AgentsHermesHosts Key = `agents.hermeshosts`
+
 	RedisEnabled  Key = `redis.enabled`
 	RedisHost     Key = `redis.host`
 	RedisPassword Key = `redis.password`
@@ -480,6 +482,8 @@ func initDefaultConfig() {
 	InboundMailMailbox.setDefault("INBOX")
 	InboundMailAddress.setDefault("")
 	InboundMailPollInterval.setDefault(60)
+	// AI agents
+	AgentsHermesHosts.setDefault([]string{})
 	// Redis
 	RedisEnabled.setDefault(false)
 	RedisHost.setDefault("localhost:6379")

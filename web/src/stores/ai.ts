@@ -2,19 +2,27 @@ import {defineStore} from 'pinia'
 import {computed, ref, watch} from 'vue'
 import {useCalendars, type CalEvent} from './calendars'
 import {useData} from './data'
+import {api, apiEvents, ApiError, fetchAll} from '@/api/client'
+import type {AgentChat, AgentChatEvent, AgentChatWithMessages} from '@/api/types'
 import {addDays, dateKey, dayDiff, fmtMinutes, getSchedule, parseDate, schedulePatch, startOfDay} from '@/lib/dates'
 import {desktop, type GeminiModels} from '@/lib/desktop'
-import {geminiAvailable} from '@/lib/features'
+import {geminiAvailable, hermesOn} from '@/lib/features'
 import {group} from '@/lib/history'
 import {t} from '@/lib/i18n'
 import {prefs} from '@/lib/prefs'
 import {splitEmoji} from '@/lib/tasks'
 import {chat, errorText, suggestPlan, type Change} from '@/lib/ai/gemini'
+import {applyEvent, mayChange, newAnswer, restart, type Answer, type Approval} from '@/lib/ai/hermes'
 import {readPlanCommand, type PlanCommand} from '@/lib/ai/planCommand'
 import {byImportance, freeMinutes, hoursLeft, isLate, lengthOf, needsPlace, patches, place, reflow, spanOn, timedTasks, type Block, type Busy, type Item, type Plan} from '@/lib/ai/planner'
 
 /** Also the limit of the planner's own field. */
 const MAX_WISH = 500
+
+/** Connections to a running answer that may break in a row before the chat gives up. */
+const MAX_LOST = 5
+/** A connection that lasted this long worked, so later losses count from zero. */
+const STABLE_AFTER = 20_000
 
 export interface ProposedChange extends Change {
 	picked: boolean
@@ -37,6 +45,8 @@ export interface ChatMessage {
 	changes: ProposedChange[]
 	applied: boolean
 	plan?: PlanCard
+	/** Set on Hermes' answers, instead of text and changes. */
+	answer?: Answer
 }
 
 /** Plan my day and the chat. Both only propose; the user applies. */
@@ -272,6 +282,14 @@ export const useAi = defineStore('ai', () => {
 	const chatError = ref('')
 	let conversation = 0
 
+	const backend = computed<'hermes' | 'gemini'>(() =>
+		hermesOn.value && (prefs.aiChatWith !== 'gemini' || !hasKey.value) ? 'hermes' : 'gemini')
+	/** Whether something is set up that can answer. */
+	const canChat = computed(() => hermesOn.value || hasKey.value)
+	const canChoose = computed(() => hermesOn.value && hasKey.value)
+	// Neither knows what was said to the other.
+	watch(backend, clearChat)
+
 	/** The card that shows the planner's draft; older ones and other days are history. */
 	const currentCard = computed(() => {
 		const card = messages.value.filter(m => m.plan).at(-1)?.plan
@@ -355,17 +373,176 @@ export const useAi = defineStore('ai', () => {
 		}
 	}
 
+	// ---- Hermes ----
+
+	/** The conversation in Hermes, or 0 before its first message. */
+	const chatId = ref(0)
+	/** The run writing the last answer, or '' when there is none to follow or stop. */
+	const runId = ref('')
+	const stopping = ref(false)
+	const chats = ref<AgentChat[]>([])
+	let following: AbortController | null = null
+
+	const runPath = (id: string) => `/agents/chat/runs/${encodeURIComponent(id)}`
+
+	async function answerWithHermes(text: string) {
+		answering.value = true
+		chatError.value = ''
+		const mine = conversation
+		try {
+			// After a lost connection the answer may still be on its way: sending again would do things twice.
+			if (!runId.value) {
+				const run = await api<AgentChat>('POST', '/agents/chat/runs', {
+					body: {
+						message: text,
+						session_id: chatId.value || undefined,
+						timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+					},
+				})
+				if (mine !== conversation) return
+				chatId.value = run.id
+				runId.value = run.run_id
+				addAnswer()
+			}
+			await follow(messages.value.at(-1)!.answer!, runId.value)
+		} catch (e) {
+			if (mine === conversation) chatError.value = (e as Error).message
+		} finally {
+			if (mine === conversation) {
+				answering.value = false
+				stopping.value = false
+			}
+		}
+	}
+
+	function addAnswer() {
+		messages.value.push({
+			role: 'model',
+			text: '',
+			changes: [],
+			applied: false,
+			answer: newAnswer(),
+		})
+	}
+
+	/** Shows an answer while it is written, through lost connections. */
+	async function follow(answer: Answer, id: string) {
+		const abort = new AbortController()
+		following = abort
+		for (let lost = 0; ;) {
+			const start = Date.now()
+			let first = true
+			try {
+				await apiEvents<AgentChatEvent>(`${runPath(id)}/events`, e => {
+					if (abort.signal.aborted) return
+					if (first) restart(answer)
+					first = false
+					applyEvent(answer, e)
+					if (mayChange(e)) data.loadAll().catch(() => {})
+				}, abort.signal)
+			} catch (e) {
+				if (abort.signal.aborted) return
+				// The server refused: trying again won't help.
+				if (e instanceof ApiError && e.status < 500) {
+					runId.value = ''
+					throw e
+				}
+			}
+			if (abort.signal.aborted) return
+			if (answer.end) {
+				runId.value = ''
+				if (answer.end === 'error') throw new Error(t('chatHermesFailed'))
+				return
+			}
+			lost = Date.now() - start > STABLE_AFTER ? 1 : lost + 1
+			if (lost > MAX_LOST) throw new Error(t('chatHermesLost'))
+			await new Promise(resolve => setTimeout(resolve, 500 * 2 ** lost))
+			if (abort.signal.aborted) return
+		}
+	}
+
+	/** Allows or denies one change. Returns what went wrong, or ''. */
+	async function decide(approval: Approval, approve: boolean): Promise<string> {
+		if (approval.state !== 'waiting') return ''
+		// Before the request, so the event that closes the card finds the decision.
+		approval.state = approve ? 'approved' : 'denied'
+		try {
+			await api('POST', `${runPath(runId.value)}/approval`, {
+				body: {
+					id: approval.id,
+					approve,
+				},
+			})
+			return ''
+		} catch (e) {
+			approval.state = e instanceof ApiError && e.status === 409 ? 'closed' : 'waiting'
+			return (e as Error).message
+		}
+	}
+
+	/** Returns what went wrong, or ''. The answer ends with an event of its own. */
+	async function stopAnswer(): Promise<string> {
+		if (!runId.value || stopping.value) return ''
+		stopping.value = true
+		try {
+			await api('POST', `${runPath(runId.value)}/stop`)
+			return ''
+		} catch (e) {
+			stopping.value = false
+			return (e as Error).message
+		}
+	}
+
+	async function loadChats() {
+		chats.value = await fetchAll<AgentChat>('/agents/chat/sessions', {}, 2)
+	}
+
+	async function openChat(id: number) {
+		clearChat()
+		const mine = conversation
+		answering.value = true
+		try {
+			const past = await api<AgentChatWithMessages>('GET', `/agents/chat/sessions/${id}`)
+			if (mine !== conversation) return
+			chatId.value = past.id
+			messages.value = past.messages.map(m => ({
+				role: m.role === 'user' ? 'user' : 'model',
+				text: m.text,
+				changes: [],
+				applied: false,
+			}))
+			if (!past.running) return
+			runId.value = past.run_id
+			addAnswer()
+			await answerWithHermes('')
+		} catch (e) {
+			if (mine === conversation) chatError.value = (e as Error).message
+		} finally {
+			if (mine === conversation) answering.value = false
+		}
+	}
+
+	async function deleteChat(id: number) {
+		await api('DELETE', `/agents/chat/sessions/${id}`)
+		chats.value = chats.value.filter(c => c.id !== id)
+		if (chatId.value === id) clearChat()
+	}
+
 	async function send(text: string) {
 		const value = text.trim()
 		if (!value || answering.value) return
+		// A new message gives up on an answer whose connection was lost.
+		runId.value = ''
 		messages.value.push({role: 'user', text: value, changes: [], applied: false})
 		await respond()
 	}
 
-	/** Answers the last message: a plan command by the planner, anything else by Gemini. */
+	/** Answers the last message: a plan command by the planner, anything else by Hermes or Gemini. */
 	async function respond() {
-		const command = readPlanCommand(messages.value.at(-1)?.text ?? '')
+		const text = messages.value.filter(m => m.role === 'user').at(-1)?.text ?? ''
+		const command = readPlanCommand(text)
 		if (command) await planInChat(command)
+		else if (backend.value === 'hermes') await answerWithHermes(text)
 		else if (hasKey.value) await answer()
 		else chatError.value = errorText('noKey')
 	}
@@ -400,6 +577,12 @@ export const useAi = defineStore('ai', () => {
 
 	function clearChat() {
 		conversation++
+		// Hermes goes on with an answer that was started; it is in the past conversations.
+		following?.abort()
+		following = null
+		chatId.value = 0
+		runId.value = ''
+		stopping.value = false
 		messages.value = []
 		chatError.value = ''
 		answering.value = false
@@ -408,6 +591,7 @@ export const useAi = defineStore('ai', () => {
 	// Another account must not see this one's plan or conversation.
 	watch(() => data.user?.id, () => {
 		clearChat()
+		chats.value = []
 		resetPlan()
 		wish.value = ''
 	})
@@ -416,6 +600,8 @@ export const useAi = defineStore('ai', () => {
 		hasKey, persistent, models, loadStatus, saveKey, loadModels, clearKey,
 		now, offset, day, plan, busy, wish, summary, planError, planning, free, plannedMinutes,
 		openPlan, setOffset, planByRules, planWithGemini, change, takeOut, putIn, acceptPlan, postponeLeft,
-		messages, answering, chatError, send, retry: respond, currentCard, showCardDay, applyChanges, clearChat,
+		messages, answering, chatError, send, retry: respond, currentCard,
+		backend, canChat, canChoose, chatId, runId, stopping, chats, decide, stopAnswer, loadChats, openChat, deleteChat,
+		showCardDay, applyChanges, clearChat,
 	}
 })

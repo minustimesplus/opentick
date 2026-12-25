@@ -4,6 +4,7 @@ import {Copy, Trash2} from 'lucide-vue-next'
 import McpClientGuide from './McpClientGuide.vue'
 import AgentSettings from './AgentSettings.vue'
 import GeminiSettings from './GeminiSettings.vue'
+import HermesSettings from './HermesSettings.vue'
 import SettingSelect from './SettingSelect.vue'
 import {api, fetchAll} from '@/api/client'
 import type {ApiPermissions, ApiToken, McpInfo} from '@/api/types'
@@ -121,6 +122,7 @@ async function copy(value: string) {
 
 <template>
 	<GeminiSettings v-if="geminiAvailable" />
+	<HermesSettings />
 	<AgentSettings />
 	<h2 class="section-title mcp-title">{{ t('mcp') }}</h2>
 	<p class="intro">{{ t('mcpIntro') }}</p>
