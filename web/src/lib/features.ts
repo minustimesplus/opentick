@@ -41,8 +41,11 @@ const routeFeatures: Record<string, Feature> = {
 	chat: 'ai',
 }
 
-/** The planner and chat need the desktop app, which holds the Gemini key. */
-export const aiAvailable = !!desktop?.gemini
+/** Gemini needs the desktop app, which holds the key. The planner's own rules work everywhere. */
+export const geminiAvailable = !!desktop?.gemini
+
+/** The chat needs something that answers, which for now is only Gemini. */
+export const chatAvailable = geminiAvailable
 
 export function featureOn(feature: Feature): boolean {
 	return prefs.features[feature]
@@ -51,5 +54,5 @@ export function featureOn(feature: Feature): boolean {
 /** False when the route belongs to a feature that is turned off. */
 export function routeAllowed(route: {name?: RouteRecordNameGeneric | null}): boolean {
 	const feature = routeFeatures[String(route.name ?? '')]
-	return !feature || (featureOn(feature) && (feature !== 'ai' || aiAvailable))
+	return !feature || (featureOn(feature) && (route.name !== 'chat' || chatAvailable))
 }

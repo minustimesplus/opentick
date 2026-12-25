@@ -2,12 +2,16 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {ArrowUp, CalendarCheck, SquarePen} from 'lucide-vue-next'
+import PlanCard from '@/components/PlanCard.vue'
+import TaskChip from '@/components/TaskChip.vue'
+import TaskRow from '@/components/TaskRow.vue'
+import {readReply} from '@/lib/ai/mentions'
 import {fmtRelativeDay, fmtTime, getSchedule, type Schedule} from '@/lib/dates'
 import type {Task} from '@/api/types'
 import {t} from '@/lib/i18n'
 import {level, priorityName} from '@/lib/tasks'
 import {toast} from '@/lib/toast'
-import {openSettings, ui} from '@/lib/ui'
+import {openSettings, openTaskDrawer, openTaskMenu, ui} from '@/lib/ui'
 import {useAi, type ChatMessage, type ProposedChange} from '@/stores/ai'
 import {useCalendars} from '@/stores/calendars'
 import {useData} from '@/stores/data'
@@ -21,7 +25,7 @@ const text = ref('')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 
-const examples = computed(() => [t('chatExample1'), t('chatExample2'), t('chatExample3')])
+const examples = computed(() => [t('planMyDay'), t('chatExample1'), t('chatExample2'), t('chatExample3')])
 
 function toEnd() {
 	nextTick(() => listEl.value?.scrollTo({top: listEl.value.scrollHeight}))
@@ -67,6 +71,8 @@ function name(c: ProposedChange): string {
 	return (c.taskId ? data.tasks.get(c.taskId)?.title : c.title) ?? c.title ?? ''
 }
 
+const replies = computed(() => ai.messages.map(m => m.role === 'model' && !m.plan ? readReply(m.text) : []))
+
 async function apply(m: ChatMessage) {
 	const n = await ai.applyChanges(m)
 	toast(t('chatApplied', {n}))
@@ -84,10 +90,11 @@ async function apply(m: ChatMessage) {
 
 		<div ref="listEl" class="list">
 			<div class="col">
-				<div v-if="!ai.hasKey" class="empty">
+				<div v-if="!ai.hasKey && !ai.messages.length" class="empty">
 					<h2>{{ t('chatNeedsKey') }}</h2>
 					<p>{{ t('chatNeedsKeyHint') }}</p>
 					<button class="btn primary" @click="openSettings('aiFeatures')">{{ t('aiAddKey') }}</button>
+					<button class="example" @click="send(t('planMyDay'))">{{ t('planMyDay') }}</button>
 				</div>
 				<div v-else-if="!ai.messages.length" class="empty">
 					<h2>{{ t('chatHello') }}</h2>
@@ -96,12 +103,40 @@ async function apply(m: ChatMessage) {
 				</div>
 
 				<div v-for="(m, i) in ai.messages" :key="i" class="msg" :class="m.role">
-					<p v-if="m.text">{{ m.text }}</p>
+					<p v-if="m.role === 'user'">{{ m.text }}</p>
+					<template v-for="(b, k) in replies[i]" :key="k">
+						<p v-if="b.type === 'text'"><template v-for="(part, n) in b.parts" :key="n"><template
+							v-if="typeof part === 'string'"
+						>{{ part }}</template><TaskChip
+							v-else-if="data.tasks.has(part.id)"
+							:task="data.tasks.get(part.id)!"
+						/><template v-else>{{ part.title }}</template></template></p>
+						<div v-else class="tasks">
+							<template v-for="(task, n) in b.tasks" :key="n">
+								<TaskRow
+									v-if="data.tasks.has(task.id)"
+									:task="data.tasks.get(task.id)!"
+									compact
+									show-list
+									@select="openTaskDrawer"
+								/>
+								<p v-else-if="task.title" class="gone">{{ task.title }}</p>
+							</template>
+						</div>
+					</template>
+					<PlanCard v-if="m.plan" :card="m.plan" />
 					<div v-if="m.changes.length" class="changes">
 						<label v-for="(c, j) in m.changes" :key="j" class="change">
 							<input v-model="c.picked" type="checkbox" :disabled="m.applied">
 							<span>
-								<span class="name">{{ name(c) }}</span>
+								<button
+									v-if="c.taskId && data.tasks.has(c.taskId)"
+									type="button"
+									class="name open"
+									@click="openTaskDrawer(c.taskId)"
+									@contextmenu="openTaskMenu(c.taskId, $event)"
+								>{{ name(c) }}</button>
+								<span v-else class="name">{{ name(c) }}</span>
 								<span class="detail">{{ details(c, m.applied) }}</span>
 							</span>
 						</label>
@@ -112,11 +147,12 @@ async function apply(m: ChatMessage) {
 					</div>
 				</div>
 				<p v-if="ai.answering" class="detail" role="status">{{ t('planThinking') }}</p>
-				<p v-if="ai.chatError" class="error" role="alert">{{ ai.chatError }} <button class="link" @click="ai.retry()">{{ t('chatRetry') }}</button></p>
+				<p v-if="ai.chatError" class="error" role="alert">{{ ai.chatError }} <button v-if="!ai.hasKey" class="link" @click="openSettings('aiFeatures')">{{ t('aiAddKey') }}</button>
+					<button v-else class="link" @click="ai.retry()">{{ t('chatRetry') }}</button></p>
 			</div>
 		</div>
 
-		<form v-if="ai.hasKey" class="col compose" @submit.prevent="send()">
+		<form class="col compose" @submit.prevent="send()">
 			<textarea
 				ref="inputEl"
 				v-model="text"
@@ -231,6 +267,22 @@ h1 {
 	background: var(--accent-soft);
 }
 
+.tasks {
+	width: 100%;
+	padding: 4px;
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+}
+
+.tasks > :last-child::after {
+	display: none;
+}
+
+.msg .gone {
+	padding: 9px 12px 9px 44px;
+	color: var(--text-3);
+}
+
 .changes {
 	width: 100%;
 	padding: 6px 14px 12px;
@@ -254,6 +306,14 @@ h1 {
 .name,
 .detail {
 	display: block;
+}
+
+.name.open {
+	text-align: left;
+}
+
+.name.open:hover {
+	color: var(--accent);
 }
 
 .detail {

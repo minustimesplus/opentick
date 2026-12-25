@@ -2,18 +2,33 @@ import {defineStore} from 'pinia'
 import {computed, ref, watch} from 'vue'
 import {useCalendars, type CalEvent} from './calendars'
 import {useData} from './data'
-import {addDays, dateKey, getSchedule, parseDate, schedulePatch, startOfDay} from '@/lib/dates'
+import {addDays, dateKey, dayDiff, fmtMinutes, getSchedule, parseDate, schedulePatch, startOfDay} from '@/lib/dates'
 import {desktop, type GeminiModels} from '@/lib/desktop'
-import {aiAvailable} from '@/lib/features'
+import {geminiAvailable} from '@/lib/features'
 import {group} from '@/lib/history'
 import {t} from '@/lib/i18n'
 import {prefs} from '@/lib/prefs'
 import {splitEmoji} from '@/lib/tasks'
 import {chat, errorText, suggestPlan, type Change} from '@/lib/ai/gemini'
+import {readPlanCommand, type PlanCommand} from '@/lib/ai/planCommand'
 import {byImportance, freeMinutes, hoursLeft, isLate, lengthOf, needsPlace, patches, place, reflow, spanOn, timedTasks, type Block, type Busy, type Item, type Plan} from '@/lib/ai/planner'
+
+/** Also the limit of the planner's own field. */
+const MAX_WISH = 500
 
 export interface ProposedChange extends Change {
 	picked: boolean
+}
+
+/** A plan drafted in the chat. */
+export interface PlanCard {
+	day: Date
+	/** Follows the planner while the card is current, then keeps the last state. */
+	plan: Plan
+	summary: string
+	/** Why the wish in the command had no effect, or ''. */
+	note: string
+	accepted: boolean
 }
 
 export interface ChatMessage {
@@ -21,9 +36,10 @@ export interface ChatMessage {
 	text: string
 	changes: ProposedChange[]
 	applied: boolean
+	plan?: PlanCard
 }
 
-/** Plan my day and the chat of the desktop app. Both only propose; the user applies. */
+/** Plan my day and the chat. Both only propose; the user applies. */
 export const useAi = defineStore('ai', () => {
 	const data = useData()
 	const calendars = useCalendars()
@@ -35,7 +51,7 @@ export const useAi = defineStore('ai', () => {
 	const models = ref<{id: string, name: string}[]>([])
 
 	async function loadStatus() {
-		if (!aiAvailable) return
+		if (!geminiAvailable) return
 		const s = await desktop!.gemini!.status()
 		hasKey.value = s.hasKey
 		persistent.value = s.persistent
@@ -92,6 +108,7 @@ export const useAi = defineStore('ai', () => {
 	const planError = ref('')
 	const planning = ref(false)
 	let plannedDay = ''
+	let planRun = 0
 
 	const hours = computed(() => ({start: prefs.planStart, end: prefs.planEnd, gap: prefs.planGap}))
 	const candidates = computed(() => data.openTasks
@@ -134,6 +151,9 @@ export const useAi = defineStore('ai', () => {
 
 	/** Plans by the built-in rules: important and late tasks first. */
 	function planByRules() {
+		// An answer still on its way would replace this newer plan.
+		planRun++
+		planning.value = false
 		summary.value = ''
 		planError.value = ''
 		// Lengths set by hand survive planning again.
@@ -141,8 +161,10 @@ export const useAi = defineStore('ai', () => {
 		fill(candidates.value.map(task => ({taskId: task.id, length: lengths.get(task.id) ?? lengthOf(task), reason: reasonFor(task.id)})))
 	}
 
-	async function planWithGemini() {
-		if (planning.value) return
+	/** Returns whether the plan now follows Gemini's answer. */
+	async function planWithGemini(): Promise<boolean> {
+		if (planning.value) return false
+		const run = ++planRun
 		planning.value = true
 		planError.value = ''
 		const key = dateKey(day.value)
@@ -159,13 +181,15 @@ export const useAi = defineStore('ai', () => {
 				listName,
 			})
 			// Switched to the other day while waiting: the answer is for the wrong one.
-			if (dateKey(day.value) !== key) return
+			if (run !== planRun || dateKey(day.value) !== key) return false
 			fill(res.items)
 			summary.value = res.summary
+			return true
 		} catch (e) {
-			planError.value = (e as Error).message
+			if (run === planRun) planError.value = (e as Error).message
+			return false
 		} finally {
-			planning.value = false
+			if (run === planRun) planning.value = false
 		}
 	}
 
@@ -179,6 +203,8 @@ export const useAi = defineStore('ai', () => {
 	}
 
 	function resetPlan() {
+		planRun++
+		planning.value = false
 		blocks.value = []
 		added.value = []
 		skipped.value = []
@@ -220,8 +246,12 @@ export const useAi = defineStore('ai', () => {
 	/** Writes the plan to the tasks, as one undo step. Returns how many were saved. */
 	async function acceptPlan(): Promise<number> {
 		const todo = patches(plan.value, day.value)
+		// Before the tasks change, so the card keeps the plan as it was accepted.
+		const card = currentCard.value
+		if (card) card.accepted = true
 		const results = await group(() => Promise.all(todo.map(p => data.updateTask(p.taskId, p.patch))))
 		const saved = new Set(results.flatMap(r => r ? [r.id] : []))
+		if (card && saved.size < todo.length) card.accepted = false
 		blocks.value = blocks.value.filter(b => !saved.has(b.taskId))
 		added.value = added.value.filter(id => !saved.has(id))
 		summary.value = ''
@@ -242,6 +272,67 @@ export const useAi = defineStore('ai', () => {
 	const chatError = ref('')
 	let conversation = 0
 
+	/** The card that shows the planner's draft; older ones and other days are history. */
+	const currentCard = computed(() => {
+		const card = messages.value.filter(m => m.plan).at(-1)?.plan
+		return card && !card.accepted && dateKey(card.day) === dateKey(day.value) ? card : undefined
+	})
+	watch([currentCard, plan, summary], () => {
+		if (!currentCard.value) return
+		currentCard.value.plan = plan.value
+		currentCard.value.summary = summary.value
+	})
+
+	/** Drafts the day in the planner and answers with a card of it. */
+	async function planInChat(command: PlanCommand) {
+		answering.value = true
+		chatError.value = ''
+		const mine = conversation
+		try {
+			offset.value = command.offset
+			wish.value = command.wish.slice(0, MAX_WISH)
+			await openPlan()
+			if (mine !== conversation) return
+			planByRules()
+			messages.value.push({
+				role: 'model',
+				text: '',
+				changes: [],
+				applied: false,
+				plan: {
+					day: day.value,
+					plan: plan.value,
+					summary: '',
+					note: command.wish && !hasKey.value ? t('planWishNeedsKey') : '',
+					accepted: false,
+				},
+			})
+			if (!command.wish || !hasKey.value) return
+			const card = messages.value.at(-1)!.plan!
+			if (!await planWithGemini()) card.note = [t('planWishUnused'), planError.value].filter(Boolean).join(' ')
+		} catch (e) {
+			if (mine === conversation) chatError.value = (e as Error).message
+		} finally {
+			if (mine === conversation) answering.value = false
+		}
+	}
+
+	/** A plan card in words, so Gemini knows what was proposed. */
+	function describePlan(card: PlanCard): string {
+		const mention = (id: number) => `[[${id}|${data.tasks.get(id)?.title ?? ''}]]`
+		return [
+			`${card.accepted ? 'Accepted' : 'Proposed'} plan for ${dateKey(card.day)}:`,
+			...card.plan.blocks.map(b => `${fmtMinutes(b.start, card.day)}–${fmtMinutes(b.start + b.length, card.day)} ${mention(b.taskId)}`),
+			...(card.plan.left.length ? ['Not in the plan:', ...card.plan.left.map(mention)] : []),
+		].join('\n')
+	}
+
+	/** Shows the day of a card in the planner, if it can still be planned. */
+	function showCardDay(card: PlanCard) {
+		const days = dayDiff(card.day, new Date())
+		if (days === 0 || days === 1) offset.value = days
+	}
+
 	async function answer() {
 		answering.value = true
 		chatError.value = ''
@@ -251,7 +342,10 @@ export const useAi = defineStore('ai', () => {
 			await loadEvents(startOfDay(at), 7)
 			// Soonest first, so the limit on tasks cuts the far and undated ones.
 			const tasks = [...data.openTasks].sort((a, b) => (getSchedule(a)?.date.getTime() ?? Infinity) - (getSchedule(b)?.date.getTime() ?? Infinity) || byImportance(a, b))
-			const res = await chat(messages.value.map(m => ({role: m.role, text: m.text})), {now: at, tasks, events: visibleEvents(), listName})
+			const res = await chat(messages.value.map(m => ({
+				role: m.role,
+				text: m.plan ? describePlan(m.plan) : m.text,
+			})), {now: at, tasks, events: visibleEvents(), listName})
 			if (mine !== conversation) return
 			messages.value.push({role: 'model', text: res.reply, changes: res.changes.map(c => ({...c, picked: true})), applied: false})
 		} catch (e) {
@@ -265,7 +359,15 @@ export const useAi = defineStore('ai', () => {
 		const value = text.trim()
 		if (!value || answering.value) return
 		messages.value.push({role: 'user', text: value, changes: [], applied: false})
-		await answer()
+		await respond()
+	}
+
+	/** Answers the last message: a plan command by the planner, anything else by Gemini. */
+	async function respond() {
+		const command = readPlanCommand(messages.value.at(-1)?.text ?? '')
+		if (command) await planInChat(command)
+		else if (hasKey.value) await answer()
+		else chatError.value = errorText('noKey')
 	}
 
 	/** Applies the picked changes of an answer. Returns how many were saved. */
@@ -281,7 +383,13 @@ export const useAi = defineStore('ai', () => {
 		const updates = group(() => picked.filter(c => c.type === 'update').map(c => data.updateTask(c.taskId!, patchOf(c))))
 		let saved = (await Promise.all(updates)).filter(Boolean).length
 		for (const c of picked) {
-			if (c.type === 'create' && await data.createTask({...patchOf(c), title: c.title!})) saved++
+			if (c.type === 'create') {
+				const created = await data.createTask({...patchOf(c), title: c.title!})
+				if (created) {
+					c.taskId = created.id
+					saved++
+				}
+			}
 			if (c.type === 'complete' && data.tasks.get(c.taskId!)?.done === false) {
 				await data.toggleDone(c.taskId!)
 				saved++
@@ -308,6 +416,6 @@ export const useAi = defineStore('ai', () => {
 		hasKey, persistent, models, loadStatus, saveKey, loadModels, clearKey,
 		now, offset, day, plan, busy, wish, summary, planError, planning, free, plannedMinutes,
 		openPlan, setOffset, planByRules, planWithGemini, change, takeOut, putIn, acceptPlan, postponeLeft,
-		messages, answering, chatError, send, retry: answer, applyChanges, clearChat,
+		messages, answering, chatError, send, retry: respond, currentCard, showCardDay, applyChanges, clearChat,
 	}
 })

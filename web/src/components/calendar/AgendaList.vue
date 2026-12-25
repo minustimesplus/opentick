@@ -90,7 +90,7 @@ function dayTitle(d: Date): string {
 <style scoped>
 .agenda {
 	height: 100%;
-	padding: 8px 24px 24px;
+	padding: 8px 24px max(24px, var(--calendar-foot, 0px));
 	overflow-y: auto;
 }
 

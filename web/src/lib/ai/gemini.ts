@@ -3,6 +3,7 @@ import {dateKey, getSchedule, minutesOfDay, moveSchedule, schedulePatch, withMin
 import {desktop, type GeminiError, type GeminiMessage} from '@/lib/desktop'
 import {prefs} from '@/lib/prefs'
 import {locale, t, type MessageKey} from '@/lib/i18n'
+import {MENTION_RULE} from './mentions'
 import {clampLength, type Busy, type Hours, type Item} from './planner'
 
 /** An alias Google keeps pointing at its current Flash model. */
@@ -137,7 +138,7 @@ export function readPlan(answer: unknown, known: Set<number>): {summary: string,
 const CHAT_SCHEMA = {
 	type: 'object',
 	properties: {
-		reply: {type: 'string', description: 'The answer to the user, plain text without Markdown.'},
+		reply: {type: 'string', description: 'The answer to the user, plain text without Markdown. Tasks are written as [[id|title]].'},
 		changes: {
 			type: 'array',
 			description: 'Changes to propose. Empty when the user only asked a question.',
@@ -179,6 +180,7 @@ export async function chat(messages: GeminiMessage[], ctx: ChatContext): Promise
 	const system = [
 		'You are the assistant in a to-do app. Answer questions about the tasks and calendar below, and propose changes to tasks when the user asks for them.',
 		'You cannot change anything yourself: the user reviews each proposed change and applies it, so never say that something is done. You can not change calendar events or delete tasks.',
+		MENTION_RULE,
 		DATA_RULE,
 		language(),
 		JSON.stringify({

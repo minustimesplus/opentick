@@ -8,7 +8,7 @@ import SettingSelect from './SettingSelect.vue'
 import {api, fetchAll} from '@/api/client'
 import type {ApiPermissions, ApiToken, McpInfo} from '@/api/types'
 import {addDays, fmtDayMonth, parseDate} from '@/lib/dates'
-import {aiAvailable} from '@/lib/features'
+import {geminiAvailable} from '@/lib/features'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
 
@@ -120,7 +120,7 @@ async function copy(value: string) {
 </script>
 
 <template>
-	<GeminiSettings v-if="aiAvailable" />
+	<GeminiSettings v-if="geminiAvailable" />
 	<AgentSettings />
 	<h2 class="section-title mcp-title">{{ t('mcp') }}</h2>
 	<p class="intro">{{ t('mcpIntro') }}</p>
