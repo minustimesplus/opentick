@@ -420,6 +420,7 @@ export interface AgentConfig {
 	hermes_enabled?: boolean
 	hermes_url?: string
 	hermes_key_set?: boolean
+	hermes_watch_mail?: boolean
 }
 
 /** One conversation with the user's Hermes agent. */
@@ -427,10 +428,12 @@ export interface AgentChat {
 	id: number
 	run_id: string
 	title: string
+	/** Hermes started it and the user has not opened it yet. */
+	unread?: boolean
 	updated: string
 }
 
-export interface AgentChatWithMessages extends Omit<AgentChat, 'updated'> {
+export interface AgentChatWithMessages extends Omit<AgentChat, 'unread' | 'updated'> {
 	/** Whether the last message is still being answered. */
 	running: boolean
 	messages: {role: 'user' | 'assistant', text: string}[]

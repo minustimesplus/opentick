@@ -70,6 +70,28 @@ approvals:
 away and OpenTick has nothing to show you. OpenTick allows one call at a time and
 has no "always allow".
 
+## Email and other apps
+
+Apps you connect in Hermes (`hermes connectors connect gmail`, or in its web
+app) work in the chat too, once Hermes may use them there:
+
+```yaml
+platform_toolsets:
+  api_server: [web, memory, session_search, connections, opentick_read, opentick_write]
+tools:
+  tool_search:
+    enabled: "on"
+```
+
+OpenTick's approval card only covers tasks. What Hermes may do in the other apps
+is up to Hermes: say it in its `SOUL.md`, and turn off actions you never want,
+such as sending email, in the connector settings of your Nous account.
+
+With **Ask me about new email** in OpenTick's settings, Hermes looks through new
+Gmail messages every half hour between 7:00 and 22:00 (the server's time) and
+starts a chat when one needs you. It is told to only read. Every look uses your
+AI provider.
+
 ## Good to know
 
 - One Hermes has one memory. Connect it to one person's account only.

@@ -17,6 +17,7 @@ import FocusEndPrompt from './components/focus/FocusEndPrompt.vue'
 import Modal from './components/Modal.vue'
 import {useFocus} from './stores/focus'
 import {useAgents} from './stores/agents'
+import {useAi} from './stores/ai'
 import {useCalendars} from './stores/calendars'
 import InviteDialog from './components/collab/InviteDialog.vue'
 import InviteBanner from './components/collab/InviteBanner.vue'
@@ -52,6 +53,7 @@ watchEffect(() => {
 })
 
 const agents = useAgents()
+const ai = useAi()
 startViewSync()
 const showApp = computed(() => data.authed)
 
@@ -118,6 +120,7 @@ function refresh() {
 	if (data.authed && !data.loading) data.loadAll().catch(() => {})
 	if (data.authed) {
 		agents.load()
+		ai.checkChats().catch(() => {})
 		preloadCalendar()
 	}
 }

@@ -51,7 +51,7 @@ func RegisterAgentChatRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "agents-chat-config-update",
 		Summary:     "Connect your Hermes agent",
-		Description: "Replaces the authenticated user's connection to a Hermes agent. While enabled is true the connection is tried first and nothing is saved when Hermes does not answer or refuses the key (424). An empty key keeps the stored one; an empty url removes the connection. Returns the whole agent setup, without the key.",
+		Description: "Replaces the authenticated user's connection to a Hermes agent. While enabled is true the connection is tried first and nothing is saved when Hermes does not answer or refuses the key (424). An empty key keeps the stored one; an empty url removes the connection. With watch_mail, the agent also starts conversations about new email. Returns the whole agent setup, without the key.",
 		Method:      http.MethodPut,
 		Path:        "/agents/chat/config",
 		Tags:        tags,
@@ -118,7 +118,7 @@ func RegisterAgentChatRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "agents-chat-sessions-read",
 		Summary:     "Get a conversation",
-		Description: "Returns one of the authenticated user's conversations with its messages, read from the agent. Steps the agent took are left out.",
+		Description: "Returns one of the authenticated user's conversations with its messages, read from the agent. Steps the agent took are left out. Marks a conversation the agent started as read.",
 		Method:      http.MethodGet,
 		Path:        "/agents/chat/sessions/{id}",
 		Tags:        tags,

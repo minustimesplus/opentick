@@ -5,6 +5,7 @@ import {ChartPie, CircleArrowDown, Cloud, RefreshCw, Settings, LogOut, Sparkles}
 import Popover from './Popover.vue'
 import LocalAccountDialog from './LocalAccountDialog.vue'
 import UserAvatar from './UserAvatar.vue'
+import {useAi} from '@/stores/ai'
 import {useData} from '@/stores/data'
 import {useFocus} from '@/stores/focus'
 import {usePeople} from '@/stores/people'
@@ -36,6 +37,7 @@ import {lastPeoplePath, lastTasksList} from '@/router'
 import {binding, formatBinding, type ShortcutId} from '@/lib/shortcuts'
 
 const data = useData()
+const ai = useAi()
 const focus = useFocus()
 const people = usePeople()
 const route = useRoute()
@@ -323,6 +325,7 @@ const shortcuts = computed(() => allShortcuts
 			draggable="false"
 		>
 			<Sparkles :size="22" :stroke-width="2.2" />
+			<span v-if="ai.unread.length" class="dot" role="status" :aria-label="t('chatUnread')" />
 		</RouterLink>
 		<RouterLink
 			v-for="i in items"

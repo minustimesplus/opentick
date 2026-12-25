@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
@@ -49,6 +50,8 @@ type fakeHermes struct {
 	answers  []map[string]any
 	stopped  int
 	deleted  []string
+	// The answer in the events, when it is not the usual one.
+	output string
 }
 
 func newFakeHermes(t *testing.T) *fakeHermes {
@@ -87,6 +90,11 @@ func newFakeHermes(t *testing.T) *fakeHermes {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, ": open\n\n")
+		if f.output != "" {
+			done, _ := json.Marshal(map[string]string{"event": "run.completed", "output": f.output})
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", done)
+			return
+		}
 		for i, e := range []string{
 			`{"event":"tool.started","tool":"mcp__opentick_write__tasks_create","preview":"","tool_call_id":"c1"}`,
 			`{"event":"approval.request","kind":"approval","prompt_id":"p1","execution_generation":3,"command":"` + hermesRequest + `","choices":["once","deny","session","always"]}`,
@@ -420,4 +428,64 @@ func TestHumaAgentChat(t *testing.T) {
 		assert.Equal(t, []string{f.runs[0]["session_id"]}, f.deleted)
 		db.AssertMissing(t, "agent_chats", map[string]any{"id": chat.ID})
 	})
+}
+
+func TestWatchAgentMail(t *testing.T) {
+	f := newFakeHermes(t)
+	allowHermes(t, strings.TrimPrefix(f.URL, "http://"))
+	owner := webHandlerTestV2{
+		user: &testuser1,
+		t:    t,
+	}
+	require.NoError(t, owner.ensureEnv())
+	connect := func(watch string) {
+		_, err := owner.serve(http.MethodPut, "/api/v2/agents/chat/config", fmt.Sprintf(`{"url":%q,"key":%q,"enabled":true%s}`, f.URL, hermesTestKey, watch))
+		require.NoError(t, err)
+	}
+	chats := func() []*models.AgentChat {
+		rec, err := owner.serve(http.MethodGet, "/api/v2/agents/chat/sessions", "")
+		require.NoError(t, err)
+		var list struct {
+			Items []*models.AgentChat `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+		return list.Items
+	}
+
+	connect("")
+	models.WatchAgentMail(time.Now())
+	require.Empty(t, f.runs, "off until turned on")
+
+	connect(`,"watch_mail":true`)
+	connect("") // leaves it on
+
+	f.output = "Sorry, I could not look."
+	models.WatchAgentMail(time.Now())
+	require.Len(t, f.runs, 1)
+	assert.Empty(t, chats())
+
+	f.output = "```json\n" + `{"messages":[{"title":"Lunch with Mara","text":"Mara asks about lunch. Shall I draft a reply?"},{"title":"x","text":" "}]}` + "\n```"
+	now := time.Now()
+	models.WatchAgentMail(now)
+	require.Len(t, f.runs, 2)
+	assert.Equal(t, []string{f.runs[0]["session_id"], f.runs[1]["session_id"]}, f.deleted)
+	list := chats()
+	require.Len(t, list, 1)
+	assert.Equal(t, "Lunch with Mara", list[0].Title)
+	assert.True(t, list[0].Unread)
+
+	f.output = `{"messages":[]}`
+	models.WatchAgentMail(now.Add(time.Hour))
+	require.Len(t, f.runs, 3)
+	assert.Contains(t, f.runs[2]["input"], fmt.Sprintf("after:%d", now.Unix()))
+	require.Len(t, chats(), 1)
+
+	rec, err := owner.serve(http.MethodGet, fmt.Sprintf("/api/v2/agents/chat/sessions/%d", list[0].ID), "")
+	require.NoError(t, err)
+	assert.Contains(t, rec.Body.String(), `"messages":[{"role":"assistant","text":"Mara asks about lunch. Shall I draft a reply?"}`)
+	assert.False(t, chats()[0].Unread)
+
+	_, err = owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", fmt.Sprintf(`{"message":"Yes","session_id":%d}`, list[0].ID))
+	require.NoError(t, err)
+	assert.Contains(t, f.runs[3]["instructions"], "Mara asks about lunch.")
 }
