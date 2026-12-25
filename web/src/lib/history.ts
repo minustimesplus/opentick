@@ -19,8 +19,15 @@ const undoStack: Entry[] = []
 let redoStack: Entry[] = []
 let replaying = false
 
+/** Collects what group() records. */
+let grouped: Entry[] | null = null
+
 export function record(entry: Entry) {
 	if (replaying) return
+	if (grouped) {
+		grouped.push(entry)
+		return
+	}
 	const top = undoStack[undoStack.length - 1]
 	const now = Date.now()
 	if (entry.key && top?.key === entry.key && top.at && now - top.at < MERGE_MS) {
@@ -32,6 +39,22 @@ export function record(entry: Entry) {
 		if (undoStack.length > MAX) undoStack.shift()
 	}
 	redoStack = []
+}
+
+/** Makes the changes `fn` records one undo step. `fn` must start them all before its first await. */
+export function group<T>(fn: () => T): T {
+	const entries: Entry[] = grouped = []
+	try {
+		return fn()
+	} finally {
+		grouped = null
+		if (entries.length) {
+			record({
+				undo: () => Promise.all([...entries].reverse().map(e => e.undo())),
+				redo: () => Promise.all(entries.map(e => e.redo())),
+			})
+		}
+	}
 }
 
 /** Runs `fn` without recording what it changes. Store calls record synchronously, before their first await. */

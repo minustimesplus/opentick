@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld('ttDesktop', {
 		disconnect: () => ipcRenderer.invoke('linkedin:disconnect'),
 		read: url => ipcRenderer.invoke('linkedin:read', url),
 	},
+	// Gemini with the user's own API key, which stays in the main process (gemini.js).
+	gemini: {
+		status: () => ipcRenderer.invoke('gemini:status'),
+		setKey: key => ipcRenderer.invoke('gemini:set-key', key),
+		clearKey: () => ipcRenderer.invoke('gemini:clear-key'),
+		models: () => ipcRenderer.invoke('gemini:models'),
+		generate: request => ipcRenderer.invoke('gemini:generate', request),
+	},
 	// Files for the offline copy of the account (web/src/api/offline).
 	offlineStore: {
 		read: name => ipcRenderer.invoke('offline:read', name),

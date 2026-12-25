@@ -3,10 +3,12 @@ import {computed, onMounted, ref} from 'vue'
 import {Copy, Trash2} from 'lucide-vue-next'
 import McpClientGuide from './McpClientGuide.vue'
 import AgentSettings from './AgentSettings.vue'
+import GeminiSettings from './GeminiSettings.vue'
 import SettingSelect from './SettingSelect.vue'
 import {api, fetchAll} from '@/api/client'
 import type {ApiPermissions, ApiToken, McpInfo} from '@/api/types'
 import {addDays, fmtDayMonth, parseDate} from '@/lib/dates'
+import {aiAvailable} from '@/lib/features'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
 
@@ -118,6 +120,7 @@ async function copy(value: string) {
 </script>
 
 <template>
+	<GeminiSettings v-if="aiAvailable" />
 	<AgentSettings />
 	<h2 class="section-title mcp-title">{{ t('mcp') }}</h2>
 	<p class="intro">{{ t('mcpIntro') }}</p>

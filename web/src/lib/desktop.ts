@@ -6,6 +6,17 @@ export type DesktopUpdateCheck =
 	| {status: 'unsupported'}
 	| {status: 'error', message: string}
 
+export type GeminiError = 'noKey' | 'badKey' | 'quota' | 'blocked' | 'network' | 'timeout' | 'failed'
+export interface GeminiMessage {
+	role: 'user' | 'model'
+	text: string
+}
+export interface GeminiModels {
+	models?: {id: string, name: string}[]
+	error?: GeminiError
+	message?: string
+}
+
 // Bridge exposed by the Electron preload script (web-desktop/preload.js).
 // Undefined when the app runs in a regular browser.
 interface DesktopBridge {
@@ -50,6 +61,20 @@ interface DesktopBridge {
 		connect(): Promise<{connected: boolean}>
 		disconnect(): Promise<{connected: boolean}>
 		read(url: string): Promise<LinkedinReadResult>
+	}
+	/**
+	 * The Gemini API with the user's own key (web-desktop/gemini.js). The key
+	 * can be set but never read back. Missing in older builds.
+	 */
+	gemini?: {
+		/** `persistent` is false when the system has no keychain: the key is then forgotten on quit. */
+		status(): Promise<{hasKey: boolean, persistent: boolean}>
+		/** Checks the key with Google, saves it and returns the models it can use. */
+		setKey(key: string): Promise<GeminiModels>
+		clearKey(): Promise<{hasKey: boolean, persistent: boolean}>
+		models(): Promise<GeminiModels>
+		/** One answer as JSON text that follows `schema`. */
+		generate(request: {model: string, system: string, messages: GeminiMessage[], schema: object}): Promise<{text?: string, error?: GeminiError, message?: string}>
 	}
 	/**
 	 * Files for the offline copy of the account (src/api/offline), kept in the
