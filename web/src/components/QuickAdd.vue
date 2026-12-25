@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, watch} from 'vue'
-import {AtSign, Plus, CalendarDays, CircleUserRound, Flag, Hash, Inbox, ListIcon, Menu, Tag} from 'lucide-vue-next'
+import {AtSign, Plus, CalendarDays, CircleUserRound, Flag, Hash, Inbox, ListIcon, Menu, Repeat, Tag} from 'lucide-vue-next'
 import Popover from './Popover.vue'
 import DatePicker from './DatePicker.vue'
 import {useData, type TaskPatch} from '@/stores/data'
-import {parseQuickAdd} from '@/lib/parse'
-import {addDays, fmtWeekdayLong, parseDate, schedulePatch, scheduleLabel, startOfDay} from '@/lib/dates'
+import {parsedDates, parseQuickAdd} from '@/lib/parse'
+import {addDays, fmtWeekdayLong, getSchedule, parseDate, scheduleLabel, startOfDay} from '@/lib/dates'
+import {describeRepeat} from '@/lib/repeat'
+import type {Task} from '@/api/types'
 import {displayName, labelColor, PRIORITY_COLORS, priorityName, splitEmoji, type Level} from '@/lib/tasks'
 import {t} from '@/lib/i18n'
 import {ui} from '@/lib/ui'
@@ -42,7 +44,11 @@ const chips = computed(() => {
 	const p = parsed.value
 	if (!p) return []
 	const out: {icon: unknown, label: string, color?: string}[] = []
-	if (p.date) out.push({icon: CalendarDays, label: scheduleLabel({date: p.date, allDay: p.allDay, start: p.date, end: p.end})})
+	if (p.date) {
+		const s = getSchedule({...props.defaults, ...pickedDate.value, ...parsedDates(p, {...props.defaults, ...pickedDate.value})} as Task)
+		if (s) out.push({icon: CalendarDays, label: scheduleLabel(s)})
+		if (s && p.repeat) out.push({icon: Repeat, label: describeRepeat(p.repeat, s.start)})
+	}
 	if (p.priority !== null) out.push({icon: Flag, label: priorityName(p.priority as Level), color: PRIORITY_COLORS[p.priority as Level]})
 	p.labels.forEach(l => out.push({icon: Hash, label: l}))
 	if (parsedList.value) out.push({icon: ListIcon, label: splitEmoji(parsedList.value.title).name})
@@ -282,7 +288,7 @@ async function submit() {
 	const p = parsed.value
 	if (!p || !p.title) return
 	const body: TaskPatch & {title: string} = {...(props.defaults ?? {}), ...(pickedDate.value ?? {}), title: p.title}
-	if (p.date) Object.assign(body, schedulePatch(p.date, p.allDay, p.end))
+	Object.assign(body, parsedDates(p, body))
 	if (p.priority !== null) body.priority = p.priority
 	if (parsedList.value) body.project_id = parsedList.value.id
 	text.value = ''
