@@ -1,6 +1,7 @@
 import type {RouteRecordNameGeneric} from 'vue-router'
 import {prefs, type Feature} from './prefs'
 import type {MessageKey} from './i18n'
+import {desktop} from './desktop'
 
 /** The optional views, in the order Settings and onboarding list them. */
 export const OPTIONAL_FEATURES: {key: Feature, title: MessageKey, desc: MessageKey}[] = [
@@ -36,7 +37,12 @@ const routeFeatures: Record<string, Feature> = {
 	countdowns: 'countdown',
 	people: 'people',
 	search: 'search',
+	plan: 'ai',
+	chat: 'ai',
 }
+
+/** The planner and chat need the desktop app, which holds the Gemini key. */
+export const aiAvailable = !!desktop?.gemini
 
 export function featureOn(feature: Feature): boolean {
 	return prefs.features[feature]
@@ -45,5 +51,5 @@ export function featureOn(feature: Feature): boolean {
 /** False when the route belongs to a feature that is turned off. */
 export function routeAllowed(route: {name?: RouteRecordNameGeneric | null}): boolean {
 	const feature = routeFeatures[String(route.name ?? '')]
-	return !feature || featureOn(feature)
+	return !feature || (featureOn(feature) && (feature !== 'ai' || aiAvailable))
 }
