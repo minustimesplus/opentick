@@ -25,8 +25,11 @@ const val WEEK_PULL = 1.5f
 /**
  * The day, counted from the strip's base, that a swipe settles on: the whole day
  * nearest to where it would coast to ([coast], in days). In the Week view, week
- * starts (multiples of 7) pull it in from up to [WEEK_PULL] days away. With one
- * column (the Day view) a swipe moves at most one day from where it started ([from]).
+ * starts (multiples of 7) pull it in from up to [WEEK_PULL] days away.
+ *
+ * One swipe never moves more than a page from where it started ([from]), however
+ * hard the fling: in the Week view at most 7 days (a fling that would go further
+ * stops at the week start it passes), in the 3 Day view 3 days, in the Day view one.
  */
 fun settleDay(from: Float, coast: Float, columns: Int, weekPull: Boolean): Int {
     var target = coast.roundToInt()
@@ -34,11 +37,14 @@ fun settleDay(from: Float, coast: Float, columns: Int, weekPull: Boolean): Int {
         val week = (coast / 7f).roundToInt() * 7
         if (abs(coast - week) <= WEEK_PULL) target = week
     }
-    if (columns == 1) {
-        val start = from.roundToInt()
-        target = target.coerceIn(start - 1, start + 1)
+    val start = from.roundToInt()
+    if (!weekPull) return target.coerceIn(start - columns, start + columns)
+    // A fling past a week from the start lands on the last week start before that.
+    return when {
+        target > start + 7 -> Math.floorDiv(start + 7, 7) * 7
+        target < start - 7 -> -Math.floorDiv(7 - start, 7) * 7
+        else -> target
     }
-    return target
 }
 
 /**
