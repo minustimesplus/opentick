@@ -65,7 +65,7 @@ async function remove() {
 		</form>
 		<div v-if="ai.hasKey" class="s-row">
 			<span>{{ t('geminiModel') }}</span>
-			<SettingSelect v-model="model" :options="options" />
+			<SettingSelect v-model="model" :options="options" searchable />
 		</div>
 	</div>
 	<p v-if="error" class="note error" role="alert">{{ error }}</p>

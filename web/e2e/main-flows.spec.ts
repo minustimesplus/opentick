@@ -66,3 +66,52 @@ test('settings open and every section shows', async ({page}) => {
 	}
 	await expect(dialog.getByText('Coming soon')).toHaveCount(0)
 })
+
+test('finds a Gemini model by scrolling and by searching', async ({page}) => {
+	await page.addInitScript(() => {
+		const models = Array.from({length: 60}, (_, i) => ({
+			id: `gemini-test-${i}`,
+			name: `Test model ${i}`,
+		}))
+		models.push({
+			id: 'gemini-4-neon',
+			name: 'Gemini Neon',
+		})
+		Object.assign(window, {
+			ttDesktop: {
+				getServerUrl: async () => '',
+				onUpdateReady: () => {},
+				gemini: {
+					status: async () => ({
+						hasKey: true,
+						persistent: true,
+					}),
+					models: async () => ({models}),
+				},
+			},
+		})
+	})
+	await page.reload()
+	await expect(page.locator('.qa input')).toBeVisible()
+	await page.locator('body').press('g')
+	await page.locator('body').press('s')
+	const dialog = page.getByRole('dialog', {name: 'Settings'})
+	await dialog.locator('.nav-item').filter({hasText: 'AI Features'}).click()
+	const picker = dialog.locator('.s-row').filter({hasText: 'Model'}).getByRole('button')
+	await picker.click()
+
+	const menu = page.locator('.popover')
+	const neon = menu.getByRole('button', {name: 'Gemini Neon'})
+	await expect(neon).not.toBeInViewport()
+	await menu.getByRole('button', {name: 'Test model 0', exact: true}).hover()
+	await page.mouse.wheel(0, 5000)
+	await expect(neon).toBeInViewport()
+
+	const search = menu.getByPlaceholder('Search')
+	await search.fill('no such model')
+	await expect(menu).toContainText('No results')
+	await search.fill('gemini 4 neon')
+	await expect(menu.locator('.menu-item')).toHaveCount(1)
+	await neon.click()
+	await expect(picker).toHaveText('Gemini Neon')
+})
