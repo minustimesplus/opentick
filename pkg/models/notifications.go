@@ -102,6 +102,17 @@ func (n *ReminderDueNotification) Name() string {
 	return "task.reminder"
 }
 
+// SubjectID returns when the reminder was due, which identifies one firing of a
+// reminder: the cron uses it to send a reminder that was missed while the
+// server was down exactly once, while a repeating task's next occurrence (a
+// different time) still fires.
+func (n *ReminderDueNotification) SubjectID() int64 {
+	if n.TaskReminder == nil {
+		return 0
+	}
+	return n.TaskReminder.Reminder.Unix()
+}
+
 // ThreadID returns the thread ID for email threading
 func (n *ReminderDueNotification) ThreadID() string {
 	return getThreadID(n.Task.ID)
