@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import {computed, ref, type Component} from 'vue'
-import {Apple, CircleQuestionMark, Ellipsis, ExternalLink, Instagram, MessageCircle, RefreshCw, Smartphone, Twitter, Youtube} from 'lucide-vue-next'
-import {t, type MessageKey} from '@/lib/i18n'
+import {computed, ref} from 'vue'
+import {ExternalLink, RefreshCw} from 'lucide-vue-next'
+import {t} from '@/lib/i18n'
 import {installUpdate, installingUpdate, updateReady} from '@/lib/desktop'
 import {checkForUpdates, type UpdateCheck} from '@/lib/updates'
 
@@ -11,6 +11,9 @@ const commit = __APP_COMMIT__
 // Release versions have an anchor on the changelog page; dev builds land on the top.
 const changelogUrl = 'https://minustimesplus.github.io/opentick/'
 	+ (/^\d+\.\d+\.\d+$/.test(version) ? `#v${version}` : '')
+
+// Where every release's desktop packages and Android APK are published.
+const releasesUrl = 'https://github.com/minustimesplus/opentick-releases/releases/latest'
 
 const checking = ref(false)
 const check = ref<UpdateCheck | null>(null)
@@ -42,48 +45,19 @@ const checkMessage = computed(() => {
 	}
 })
 
-const community: {icon: Component, label?: MessageKey, name?: string}[] = [
-	{icon: CircleQuestionMark, label: 'helpCenter'},
-	{icon: Twitter, name: 'X(Twitter)'},
-	{icon: MessageCircle, name: 'Reddit'},
-	{icon: Youtube, name: 'YouTube'},
-	{icon: Instagram, name: 'Instagram'},
-]
-
-const apps: {icon: Component, label?: MessageKey, name?: string}[] = [
-	{icon: Smartphone, name: 'Android'},
-	{icon: Apple, name: 'iOS'},
-	{icon: Ellipsis, label: 'others'},
-]
 </script>
 
 <template>
 	<div class="about">
 		<h2>{{ t('aboutWelcome') }}</h2>
+		<h2>{{ t('getApp') }}</h2>
 		<p>
-			{{ t('aboutHelpBefore') }}
-			<button class="s-link soon" disabled :title="t('comingSoon')">{{ t('helpCenter') }}</button>
-			{{ t('aboutHelpAfter') }}
-			<br>
-			{{ t('aboutContactBefore') }}
-			<button class="s-link soon" disabled :title="t('comingSoon')">{{ t('feedbackAndSuggestions') }}</button>
-			{{ t('aboutContactAfter') }}
+			{{ t('getAppDesc') }}
+			<a class="s-link changelog" :href="releasesUrl" target="_blank" rel="noopener noreferrer">
+				{{ t('downloads') }}
+				<ExternalLink :size="12" />
+			</a>
 		</p>
-		<div class="tiles soon">
-			<button v-for="(item, i) in community" :key="i" class="tile" disabled :title="t('comingSoon')">
-				<component :is="item.icon" :size="20" :stroke-width="1.7" />
-				<span>{{ item.label ? t(item.label) : item.name }}</span>
-			</button>
-		</div>
-
-		<h2>{{ t('getApp') }} <span class="s-soon">{{ t('comingSoon') }}</span></h2>
-		<p>{{ t('getAppDesc') }}</p>
-		<div class="tiles soon">
-			<button v-for="(item, i) in apps" :key="i" class="tile" disabled :title="t('comingSoon')">
-				<component :is="item.icon" :size="20" :stroke-width="1.7" />
-				<span>{{ item.label ? t(item.label) : item.name }}</span>
-			</button>
-		</div>
 
 		<h2>{{ t('version') }}</h2>
 		<p class="version">
@@ -142,26 +116,6 @@ p .s-link {
 	display: inline;
 }
 
-.tiles {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 7px;
-}
-
-.tile {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 7px;
-	width: 68px;
-	height: 68px;
-	border-radius: 8px;
-	border: 1px solid var(--border);
-	color: var(--text-4);
-	font-size: 10px;
-}
-
 .version {
 	margin-bottom: 8px;
 	color: var(--text);
@@ -208,13 +162,5 @@ p .s-link {
 	to {
 		transform: rotate(360deg);
 	}
-}
-
-.tile span {
-	color: var(--text-3);
-}
-
-.tile:hover:not(:disabled) {
-	background: var(--bg-hover);
 }
 </style>

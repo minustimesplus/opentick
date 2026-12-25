@@ -36,7 +36,7 @@ export type DropZone = 'before' | 'after' | 'inside'
 export type SettingsSection =
 	| 'account' | 'premium'
 	| 'features' | 'smartList' | 'notifications' | 'dateTime' | 'appearance' | 'aiFeatures' | 'more'
-	| 'integrations' | 'collaborate' | 'shortcuts'
+	| 'collaborate' | 'shortcuts'
 	| 'about'
 
 export function openSettings(section: SettingsSection = 'dateTime') {

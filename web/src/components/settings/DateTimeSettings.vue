@@ -9,7 +9,6 @@ import {fmtNumericDate, fmtTime} from '@/lib/dates'
 const thirteen = new Date(2000, 0, 1, 13, 0)
 
 // Not wired up yet: tasks have no per-task time zone.
-const timeZone = ref(false)
 
 const timeFormats = computed(() => [
 	{value: false, label: `${t('hour24')} (${fmtTime(thirteen, false)})`},
@@ -64,11 +63,6 @@ const calendars = computed<{value: AltCalendar, label: string}[]>(() => [
 			<span>{{ t('showWeekNumbers') }}</span>
 			<SettingToggle v-model="prefs.showWeekNumbers" />
 		</div>
-		<div class="row soon">
-			<span class="s-label">{{ t('timeZone') }} <span class="s-soon">{{ t('comingSoon') }}</span></span>
-			<SettingToggle v-model="timeZone" disabled />
-		</div>
-		<div class="s-desc soon">{{ t('timeZoneDesc') }}</div>
 	</div>
 
 	<div class="card">

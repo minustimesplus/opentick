@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component} from 'vue'
 import {
-	Bell, CircleUserRound, Clock, Crown, Funnel, Import, Info, Keyboard, LayoutGrid, PaintRoller, Server, Sparkles, Users, X,
+	Bell, CircleUserRound, Clock, Crown, Funnel, Info, Keyboard, LayoutGrid, PaintRoller, Server, Sparkles, Users, X,
 } from 'lucide-vue-next'
 import AboutSettings from './AboutSettings.vue'
 import AiFeaturesSettings from './AiFeaturesSettings.vue'
@@ -10,7 +10,6 @@ import AppearanceSettings from './AppearanceSettings.vue'
 import CollaborateSettings from './CollaborateSettings.vue'
 import DateTimeSettings from './DateTimeSettings.vue'
 import FeaturesSettings from './FeaturesSettings.vue'
-import IntegrationSettings from './IntegrationSettings.vue'
 import MoreSettings from './MoreSettings.vue'
 import NotificationSettings from './NotificationSettings.vue'
 import PremiumSettings from './PremiumSettings.vue'
@@ -25,8 +24,6 @@ interface NavItem {
 	key: SettingsSection
 	icon: Component
 	label: MessageKey
-	/** Nothing in the section works yet. */
-	soon?: boolean
 }
 
 const allGroups: NavItem[][] = [
@@ -44,8 +41,7 @@ const allGroups: NavItem[][] = [
 		{key: 'more', icon: Server, label: 'moreSettings'},
 	],
 	[
-		{key: 'integrations', icon: Import, label: 'integrations', soon: true},
-		{key: 'collaborate', icon: Users, label: 'collaborate', soon: true},
+		{key: 'collaborate', icon: Users, label: 'collaborate'},
 		{key: 'shortcuts', icon: Keyboard, label: 'shortcutsShort'},
 	],
 	[
@@ -65,7 +61,6 @@ const panels: Partial<Record<SettingsSection, Component>> = {
 	appearance: AppearanceSettings,
 	aiFeatures: AiFeaturesSettings,
 	more: MoreSettings,
-	integrations: IntegrationSettings,
 	collaborate: CollaborateSettings,
 	shortcuts: ShortcutSettings,
 	about: AboutSettings,
@@ -107,7 +102,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 						>
 							<component :is="item.icon" :size="16" :stroke-width="1.7" />
 							<span>{{ t(item.label) }}</span>
-							<span v-if="item.soon" class="s-soon" :title="t('comingSoon')">{{ t('soon') }}</span>
 						</button>
 					</div>
 				</aside>
@@ -199,14 +193,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 	background: var(--bg-active);
 }
 
-.nav-item > span:not(.s-soon) {
+.nav-item > span {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.nav-item .s-soon {
-	margin-left: auto;
 }
 
 .content {

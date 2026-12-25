@@ -15,7 +15,6 @@ const labels = colorSeriesLabels
 const tab = ref<'theme' | 'display'>('theme')
 
 // Not wired up yet: there is only the flat style.
-const interfaceStyle = ref('flat')
 
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -49,10 +48,6 @@ async function remove() {
 	<AppearanceDisplay v-if="tab === 'display'" />
 	<template v-else>
 		<div class="card">
-			<div class="row soon">
-				<span class="s-label">{{ t('interfaceStyle') }} <span class="s-soon">{{ t('comingSoon') }}</span></span>
-				<SettingSelect v-model="interfaceStyle" :options="[{value: 'flat', label: t('interfaceFlat')}]" disabled />
-			</div>
 			<div class="row">
 				<span>{{ t('followSystemDark') }}</span>
 				<SettingToggle v-model="prefs.followSystemDark" />
