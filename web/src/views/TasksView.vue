@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
-import {Archive, ArchiveRestore, ArrowUpDown, ChevronDown, ChevronRight, Columns3, ChartGantt, ChartSpline, List, ListCollapse, Menu, MoreHorizontal, PanelLeft, Pencil, Plus, Printer, Settings2, Share2, SquareCheckBig, Trash2, Check, Tag, Filter, CalendarClock} from 'lucide-vue-next'
+import {Archive, ArchiveRestore, ArrowUpDown, ChevronDown, ChevronRight, Columns3, ChartGantt, List, ListCollapse, Menu, MoreHorizontal, PanelLeft, Pencil, Plus, Printer, Share2, SquareCheckBig, Trash2, Check, Tag, Filter, CalendarClock} from 'lucide-vue-next'
 import ListSidebar from '@/components/ListSidebar.vue'
 import TaskRow from '@/components/TaskRow.vue'
 import TaskDetail from '@/components/TaskDetail.vue'
@@ -1016,7 +1016,6 @@ function setGroup(g: ListGroup) {
 				<button class="menu-item" :disabled="layout !== 'list'" @click="showDetails = !showDetails; pop = null">
 					<ListCollapse :size="15" /> {{ showDetails ? t('hideDetails') : t('showDetails') }}
 				</button>
-				<button class="menu-item" disabled :title="t('comingSoon')"><Settings2 :size="15" /> {{ t('viewOptions') }}</button>
 				<template v-if="view.kind === 'project' && project">
 					<div class="menu-sep" />
 					<button
@@ -1025,7 +1024,6 @@ function setGroup(g: ListGroup) {
 						@click="addSection"
 					><Plus :size="15" /> {{ t('addSection') }}</button>
 					<button v-if="!archived" class="menu-item" :class="{accent: shared}" @click="sharing = true; pop = null"><Share2 :size="15" /> {{ t('share') }}</button>
-					<button class="menu-item" disabled :title="t('comingSoon')"><ChartSpline :size="15" /> {{ t('listActivities') }}</button>
 					<button class="menu-item" @click="pop = null; printList()"><Printer :size="15" /> {{ t('print') }}</button>
 				</template>
 				<template v-if="view.kind === 'filter' && savedFilter">

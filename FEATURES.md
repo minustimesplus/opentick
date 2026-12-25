@@ -42,7 +42,7 @@ Legend: ✅ implemented · ❌ not implemented
 | Eisenhower matrix | ✅ |
 | Resizable sidebar and detail pane | ✅ |
 | Phone layout for the web app | ✅ |
-| Smart list visibility settings (panel is UI only) | ❌ |
+| Smart list visibility settings | ✅ |
 
 ## Productivity
 
@@ -58,7 +58,7 @@ Legend: ✅ implemented · ❌ not implemented
 | Feature | Status |
 | --- | --- |
 | Share lists with users and teams | ✅ |
-| Collaborate settings panel (UI only) | ❌ |
+| Collaboration settings (accept invitations automatically, notifications about shared lists) | ✅ |
 
 ## Account, sync and settings
 
@@ -76,14 +76,15 @@ Legend: ✅ implemented · ❌ not implemented
 | MCP tools for people (search with match reasons, bulk tag/group with dry run; Personal CRM tool names) | ✅ |
 | Command line client (`otk`) with the same tools as the MCP server | ✅ |
 | Email commands for AI agents without MCP (add, change, complete, delete or skip repeating tasks by mailing a private address; read over IMAP) | ✅ |
-| Basic keyboard shortcuts (`n` new task, `/` search, `g` + key to jump between views) | ✅ |
 | Focus timer desktop notifications | ✅ |
-| Language picker (setting is UI only) | ❌ |
-| Full TickTick shortcut set / customizable shortcuts (panel is UI only) | ❌ |
-| Features, Notifications and More settings panels (UI only) | ❌ |
-| Task reminder notifications in the app (the server only emails them) | ❌ |
-| Import from TickTick, Todoist and others in the Integrations panel (UI only) | ❌ |
-| CalDAV and calendar integrations in the Integrations panel (UI only) | ❌ |
+| Language picker | ✅ |
+| Keyboard shortcuts, customizable, and a command menu (`Ctrl+K`) | ✅ |
+| Turn views on and off, notification settings, default lists | ✅ |
+| Task reminder notifications while the app is open, and by email | ✅ |
+| Web push reminders while the app is closed | ❌ |
+| Import TickTick backups | ✅ |
+| Import from Todoist and others in the app | ❌ |
+| Two-way sync with Google, Outlook or iCloud calendars | ❌ |
 
 ## Platforms
 
@@ -92,12 +93,13 @@ Legend: ✅ implemented · ❌ not implemented
 | Web app | ✅ |
 | Docker image | ✅ |
 | Hosted deployment (Heroku, Neon, S3) | ✅ |
-| Linux desktop app (.deb, AppImage; x64 and arm64) with auto update | ✅ |
-| macOS desktop app (.dmg; Intel and Apple Silicon, unsigned) | ✅ |
-| Windows desktop app (.exe installer, unsigned) | ✅ |
-| Mobile apps | ❌ |
-| Browser extension | ❌ |
+| Linux desktop app (.deb, AppImage; x64) with auto update | ✅ |
+| macOS desktop app (can be built from source, not released) | ❌ |
+| Windows desktop app (can be built from source, not released) | ❌ |
+| Android app, offline-first, with home screen widgets | ✅ |
+| iOS app | ❌ |
+| Browser extension for adding tasks (the one in `browser-extension/` imports LinkedIn contacts) | ❌ |
 
 ## Totals
 
-**51 of 61 features implemented (84%).** Recount and update the badge in the README when this file changes.
+**59 of 66 features implemented (89%).** Recount and update the badge in the README when this file changes.

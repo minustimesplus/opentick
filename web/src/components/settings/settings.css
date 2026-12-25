@@ -93,29 +93,14 @@
 	margin-bottom: 4px;
 }
 
-/* Options that are planned but not built yet: a "Coming soon" pill and
-   dimmed, disabled controls. */
+/* Options that have no effect while the setting they belong to is off. */
 
-.settings .s-soon {
-	flex-shrink: 0;
-	padding: 0 6px;
-	border-radius: 4px;
-	font-size: 10px;
-	font-weight: 500;
-	line-height: 16px;
-	white-space: nowrap;
-	color: var(--accent);
-	background: var(--accent-soft);
-}
-
-.settings .soon {
+.settings .inactive {
 	color: var(--text-3);
 	cursor: default;
 }
 
-.settings .soon :disabled,
-.settings :disabled.soon {
+.settings .inactive :disabled {
 	opacity: 0.5;
 	cursor: default;
-	text-decoration: none;
 }

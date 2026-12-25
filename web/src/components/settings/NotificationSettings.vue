@@ -115,7 +115,7 @@ function sendTest() {
 			<SettingToggle v-model="daily" />
 		</div>
 		<div class="s-desc">{{ t('dailyNotificationsDesc') }}</div>
-		<div class="s-row" :class="{soon: !daily}">
+		<div class="s-row" :class="{inactive: !daily}">
 			<span>{{ t('dailyAlertTime') }}</span>
 			<SettingSelect v-model="alertTime" :options="times" :disabled="!daily" />
 		</div>
@@ -147,7 +147,7 @@ function sendTest() {
 		<div class="s-desc">{{ t('defaultReminderDesc') }}</div>
 	</div>
 
-	<div class="s-card" :class="{soon: !webReminder}">
+	<div class="s-card" :class="{inactive: !webReminder}">
 		<div class="s-row">
 			<span class="s-label">{{ t('constantReminder') }} <Crown :size="13" class="crown" /></span>
 			<SettingToggle v-model="constantReminder" :disabled="!webReminder" />
@@ -156,7 +156,7 @@ function sendTest() {
 	</div>
 
 	<div v-if="!data.local" class="s-card">
-		<div class="s-row" :class="{soon: emailDisabled}">
+		<div class="s-row" :class="{inactive: emailDisabled}">
 			<span>{{ t('emailNotifications') }}</span>
 			<SettingToggle v-model="email" :disabled="emailDisabled" />
 		</div>

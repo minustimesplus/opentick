@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
-import {ArrowUpToLine, Bot, CalendarDays, ChevronLeft, CircleUserRound, Copy, FileType, Flag, Inbox, Link, Link2, ListChecks, ListTree, Menu, MessageSquare, MoreHorizontal, NotebookPen, Paperclip, Printer, RotateCcw, SquareX, Timer, Trash2, Unlink, Upload, Watch, X, Tag} from 'lucide-vue-next'
+import {ArrowUpToLine, Bot, CalendarDays, ChevronLeft, CircleUserRound, Copy, Flag, Inbox, Link, ListTree, Menu, MessageSquare, MoreHorizontal, Paperclip, RotateCcw, SquareX, Timer, Trash2, Unlink, Watch, X, Tag} from 'lucide-vue-next'
 import Popover from './Popover.vue'
 import TaskCheckbox from './TaskCheckbox.vue'
 import DatePicker from './DatePicker.vue'
@@ -376,7 +376,6 @@ const meta = computed(() => {
 			<div class="menu">
 				<button class="menu-item" @click="addSubtask"><ListTree :size="16" /> {{ t('addSubtask') }}</button>
 				<button v-if="parent" class="menu-item" @click="detach"><Unlink :size="16" /> {{ t('detachSubtask') }}</button>
-				<button v-else class="menu-item" disabled :title="t('comingSoon')"><Link2 :size="16" /> {{ t('linkParentTask') }}</button>
 				<template v-if="featureOn('pomo') && !task.done">
 					<button class="menu-item" @click="startFocus('pomo')"><Timer :size="16" /> {{ t('startPomo') }}</button>
 					<button class="menu-item" @click="startFocus('stopwatch')"><Watch :size="16" /> {{ t('startStopwatch') }}</button>
@@ -389,17 +388,12 @@ const meta = computed(() => {
 				<button class="menu-item" @click="pop = 'tag'"><Tag :size="16" /> {{ t('tags') }}</button>
 				<button class="menu-item" @click="pickFiles"><Paperclip :size="16" /> {{ t('uploadAttachment') }}</button>
 				<div class="menu-sep" />
-				<button class="menu-item" disabled :title="t('comingSoon')"><ListChecks :size="16" /> {{ t('taskActivities') }}</button>
-				<button class="menu-item" disabled :title="t('comingSoon')"><FileType :size="16" /> {{ t('saveAsTemplate') }}</button>
 				<button class="menu-item" @click="duplicate"><Copy :size="16" /> {{ t('duplicate') }}</button>
 				<template v-if="agents.enabled">
 					<button v-for="a in AGENTS" :key="a" class="menu-item" @click="sendToAgent(a)"><Bot :size="16" /> {{ t('agentSendTo', {agent: agentName(a)}) }}</button>
 				</template>
 				<button class="menu-item" @click="copyLink"><Link :size="16" /> {{ t('copyLink') }}</button>
-				<button class="menu-item" disabled :title="t('comingSoon')"><NotebookPen :size="16" /> {{ t('convertToNote') }}</button>
 				<div class="menu-sep" />
-				<button class="menu-item" disabled :title="t('comingSoon')"><Upload :size="16" /> {{ t('export') }}</button>
-				<button class="menu-item" disabled :title="t('comingSoon')"><Printer :size="16" /> {{ t('print') }}</button>
 				<button class="menu-item" @click="remove"><Trash2 :size="16" /> {{ t('delete') }}</button>
 			</div>
 		</Popover>
