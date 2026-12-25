@@ -82,6 +82,12 @@ export interface Prefs {
 	matrixRules: Record<number, QuadrantRule>
 	/** Manual task order per quadrant, used when its sort is 'custom'. */
 	matrixOrder: Record<number, number[]>
+	/** Gemini model for the desktop app's planner and chat; empty uses DEFAULT_MODEL (lib/ai/gemini.ts). */
+	aiModel: string
+	/** Plan my day: the hours to plan in (minutes since midnight) and the pause between tasks. */
+	planStart: number
+	planEnd: number
+	planGap: number
 	/** Client last picked in the MCP setup guide. */
 	mcpClient: string
 	/** Focus timer lengths in minutes; a long break follows every focusLongBreakEvery pomos. */
@@ -204,6 +210,10 @@ const defaults: Prefs = {
 	matrixView: {},
 	matrixRules: {},
 	matrixOrder: {},
+	aiModel: '',
+	planStart: 9 * 60,
+	planEnd: 18 * 60,
+	planGap: 0,
 	mcpClient: '',
 	focusPomoMinutes: 25,
 	focusShortBreakMinutes: 5,

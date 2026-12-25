@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {clearHistory, record, redo, undo} from './history'
+import {clearHistory, group, record, redo, undo} from './history'
 
 describe('history', () => {
 	it('undoes and redoes, without recording the replay', async () => {
@@ -38,5 +38,24 @@ describe('history', () => {
 		expect(title).toBe('a')
 		await redo()
 		expect(title).toBe('abc')
+	})
+
+	it('undoes a group as one step', async () => {
+		clearHistory()
+		const values = [0, 0]
+		const set = (i: number, v: number) => {
+			const old = values[i]
+			values[i] = v
+			record({undo: () => set(i, old), redo: () => set(i, v)})
+		}
+		group(() => {
+			set(0, 1)
+			set(1, 2)
+		})
+		await undo()
+		expect(values).toEqual([0, 0])
+		expect(await undo()).toBe(false)
+		await redo()
+		expect(values).toEqual([1, 2])
 	})
 })

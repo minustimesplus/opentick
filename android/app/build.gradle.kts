@@ -63,6 +63,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
+            // Robolectric's native runtime can't load twice in one JVM, which happens
+            // when test classes with different @Config share it.
+            test.setForkEvery(1)
             // The sync test talks to a running server; see SyncTest.
             System.getenv("OPENTICK_TEST_SERVER")?.let { test.environment("OPENTICK_TEST_SERVER", it) }
             // The Habits and People screenshots sign in to one; see HabitsPeopleScreenshotTest.

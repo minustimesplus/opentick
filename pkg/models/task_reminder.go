@@ -17,6 +17,7 @@
 package models
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -254,13 +255,90 @@ func getTaskUsersForTasks(s *xorm.Session, taskIDs []int64, cond builder.Cond) (
 	return
 }
 
+// ReminderCatchUpWindow is how far back the cron sends reminders that came due
+// while the server was not running: a laptop that was asleep, a container that
+// was stopped overnight. The reminder query already loads this far back to
+// cover every time zone, so catching up costs no extra query, and each reminder
+// is sent once however often the window is scanned.
+const ReminderCatchUpWindow = 12 * time.Hour
+
+// isReminderDue reports whether a reminder is due in this run: now or in the
+// next minute, or missed within the catch-up window.
+func isReminderDue(reminder, now time.Time) bool {
+	return !reminder.Before(now.Add(-ReminderCatchUpWindow)) && reminder.Before(now.Add(time.Minute))
+}
+
+// reminderFiring identifies one firing of a reminder: a repeating task's next
+// occurrence has another time, so it counts as a new one.
+type reminderFiring struct {
+	taskID int64
+	due    int64
+}
+
+// sentReminders holds what a user was already reminded of.
+type sentReminders struct {
+	firings map[reminderFiring]struct{}
+	// When a task's reminder was sent, for notifications stored before they
+	// recorded the time the reminder was due.
+	legacy map[int64][]time.Time
+}
+
+func (sr *sentReminders) has(taskID int64, due time.Time) bool {
+	if _, sent := sr.firings[reminderFiring{taskID: taskID, due: due.Unix()}]; sent {
+		return true
+	}
+	for _, at := range sr.legacy[taskID] {
+		// Those were only ever sent in the minute before they were due.
+		if at.Sub(due).Abs() <= 2*time.Minute {
+			return true
+		}
+	}
+	return false
+}
+
+// getSentReminders returns the reminders a user was notified about since the given time.
+func getSentReminders(s *xorm.Session, userID int64, since time.Time) (*sentReminders, error) {
+	rows := []*notifications.DatabaseNotification{}
+	err := s.
+		Where("notifiable_id = ? AND name = ? AND created >= ?", userID, (&ReminderDueNotification{}).Name(), since).
+		Find(&rows)
+	if err != nil {
+		return nil, err
+	}
+
+	sent := &sentReminders{
+		firings: make(map[reminderFiring]struct{}, len(rows)),
+		legacy:  make(map[int64][]time.Time),
+	}
+	for _, row := range rows {
+		payload, err := json.Marshal(row.Notification)
+		if err != nil {
+			return nil, err
+		}
+		var stored struct {
+			Task struct {
+				ID int64 `json:"id"`
+			} `json:"task"`
+		}
+		if err := json.Unmarshal(payload, &stored); err != nil {
+			return nil, err
+		}
+		if row.SubjectID == 0 {
+			sent.legacy[stored.Task.ID] = append(sent.legacy[stored.Task.ID], row.Created)
+			continue
+		}
+		sent.firings[reminderFiring{taskID: stored.Task.ID, due: row.SubjectID}] = struct{}{}
+	}
+	return sent, nil
+}
+
 func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (reminderNotifications []*ReminderDueNotification, err error) {
 	now = utils.GetTimeWithoutNanoSeconds(now)
 	reminderNotifications = []*ReminderDueNotification{}
 
 	nextMinute := now.Add(1 * time.Minute)
 
-	log.Debugf("[Task Reminder Cron] Looking for reminders between %s and %s to send...", now, nextMinute)
+	log.Debugf("[Task Reminder Cron] Looking for reminders between %s and %s to send...", now.Add(-ReminderCatchUpWindow), nextMinute)
 
 	reminders := []*TaskReminder{}
 	err = s.
@@ -299,7 +377,9 @@ func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (remi
 		usersPerTask[ur.Task.ID] = append(usersPerTask[ur.Task.ID], ur)
 	}
 
-	seen := make(map[int64]map[int64]bool)
+	// Reminders already sent to each user inside the catch-up window, loaded
+	// once per user and run.
+	sentPerUser := make(map[int64]*sentReminders)
 
 	projects, err := GetProjectsMapSimpleByTaskIDs(s, taskIDs)
 	if err != nil {
@@ -313,20 +393,10 @@ func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (remi
 
 		for _, u := range usersPerTask[r.TaskID] {
 
-			// This ensures we send each reminder only once to each user
-			if seen[r.TaskID] == nil {
-				seen[r.TaskID] = make(map[int64]bool)
-			}
-
-			if _, exists := seen[r.TaskID][u.User.ID]; exists {
-				continue
-			}
-
 			if u.User.Timezone == "" {
 				u.User.Timezone = config.GetTimeZone().String()
 			}
 
-			// I think this will break once there's more reminders than what we can handle in one minute
 			tz, exists := tzs[u.User.Timezone]
 			if !exists {
 				tz, err = time.LoadLocation(u.User.Timezone)
@@ -337,19 +407,42 @@ func getTasksWithRemindersDueAndTheirUsers(s *xorm.Session, now time.Time) (remi
 			}
 
 			actualReminder := r.Reminder.In(tz)
-			if (actualReminder.After(now) && actualReminder.Before(now.Add(time.Minute))) || actualReminder.Equal(now) {
-				seen[r.TaskID][u.User.ID] = true
-
-				project := projects[u.Task.ProjectID]
-				u.Task.setIdentifier(project)
-
-				reminderNotifications = append(reminderNotifications, &ReminderDueNotification{
-					User:         u.User,
-					Task:         u.Task,
-					Project:      project,
-					TaskReminder: r,
-				})
+			if !isReminderDue(actualReminder, now) {
+				continue
 			}
+
+			// Set for a time that had already passed: nothing was missed.
+			if actualReminder.Before(now) && r.Created.After(r.Reminder) {
+				continue
+			}
+
+			sent, hasSent := sentPerUser[u.User.ID]
+			if !hasSent {
+				// A reminder is sent up to a minute before it is due.
+				sent, err = getSentReminders(s, u.User.ID, now.Add(-ReminderCatchUpWindow-2*time.Minute))
+				if err != nil {
+					return
+				}
+				sentPerUser[u.User.ID] = sent
+			}
+
+			if sent.has(r.TaskID, r.Reminder) {
+				continue
+			}
+
+			if actualReminder.Before(now) {
+				log.Debugf("[Task Reminder Cron] Catching up reminder %d of task %d for user %d, due %s", r.ID, r.TaskID, u.User.ID, r.Reminder)
+			}
+
+			project := projects[u.Task.ProjectID]
+			u.Task.setIdentifier(project)
+
+			reminderNotifications = append(reminderNotifications, &ReminderDueNotification{
+				User:         u.User,
+				Task:         u.Task,
+				Project:      project,
+				TaskReminder: r,
+			})
 		}
 	}
 

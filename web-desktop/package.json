@@ -25,6 +25,7 @@
     "files": [
       "main.js",
       "linkedin.js",
+      "gemini.js",
       "preload.js",
       "icon.png",
       "app/**/*"
