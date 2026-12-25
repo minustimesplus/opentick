@@ -281,7 +281,13 @@ export const useAi = defineStore('ai', () => {
 		const updates = group(() => picked.filter(c => c.type === 'update').map(c => data.updateTask(c.taskId!, patchOf(c))))
 		let saved = (await Promise.all(updates)).filter(Boolean).length
 		for (const c of picked) {
-			if (c.type === 'create' && await data.createTask({...patchOf(c), title: c.title!})) saved++
+			if (c.type === 'create') {
+				const created = await data.createTask({...patchOf(c), title: c.title!})
+				if (created) {
+					c.taskId = created.id
+					saved++
+				}
+			}
 			if (c.type === 'complete' && data.tasks.get(c.taskId!)?.done === false) {
 				await data.toggleDone(c.taskId!)
 				saved++

@@ -115,3 +115,69 @@ test('finds a Gemini model by scrolling and by searching', async ({page}) => {
 	await neon.click()
 	await expect(picker).toHaveText('Gemini Neon')
 })
+
+test('edits and completes the tasks an AI answer mentions', async ({page}) => {
+	await addTask(page, 'Feed the neighbor cat today')
+	await addTask(page, 'Pay the rent today')
+	await expect(row(page, 'Pay the rent')).toBeVisible()
+	await page.addInitScript(() => {
+		Object.assign(window, {
+			ttDesktop: {
+				getServerUrl: async () => '',
+				onUpdateReady: () => {},
+				gemini: {
+					status: async () => ({
+						hasKey: true,
+						persistent: true,
+					}),
+					generate: async ({system}: {system: string}) => {
+						const {openTasks} = JSON.parse(system.split('\n').at(-1)!)
+						const mark = (title: string) => {
+							const task = openTasks.find((x: {title: string}) => x.title === title)
+							return `[[${task.id}|${task.title}]]`
+						}
+						const cat = mark('Feed the neighbor cat')
+						return {
+							text: JSON.stringify({
+								reply: `Start with ${cat}, it is quick.\n\nDue today:\n${cat}\n${mark('Pay the rent')}`,
+								changes: [{
+									type: 'create',
+									title: 'Buy cat food',
+								}],
+							}),
+						}
+					},
+				},
+			},
+		})
+	})
+	await page.goto('/chat')
+	await page.getByPlaceholder('Ask about your tasks').fill('What is due today?')
+	await page.keyboard.press('Enter')
+
+	const answer = page.locator('.msg.model')
+	const cat = answer.locator('[data-task-id]').filter({hasText: 'Feed the neighbor cat'})
+	await expect(cat).toHaveCount(2)
+	await expect(answer).not.toContainText('[[')
+
+	await answer.locator('.tasks [data-task-id]').filter({hasText: 'Pay the rent'}).click()
+	const title = page.locator('.drawer textarea, .drawer input').first()
+	await title.fill('Pay the new rent')
+	await title.blur()
+	await page.keyboard.press('Escape')
+	await expect(page.locator('.drawer')).toHaveCount(0)
+	await expect(answer).toContainText('Pay the new rent')
+
+	await cat.first().getByRole('checkbox').click()
+	for (const mention of await cat.all()) {
+		await expect(mention.getByRole('checkbox')).toHaveAttribute('aria-checked', 'true')
+	}
+
+	await cat.last().click({button: 'right'})
+	await expect(page.locator('.menu, .ctx').first()).toBeVisible()
+	await page.keyboard.press('Escape')
+
+	await answer.getByRole('button', {name: 'Apply changes'}).click()
+	await answer.getByRole('button', {name: 'Buy cat food'}).click()
+	await expect(page.locator('.drawer')).toBeVisible()
+})
