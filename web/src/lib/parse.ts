@@ -7,9 +7,13 @@
 //   tags:     #tag
 //   list:     ~List  or  ^List
 //   assignee: @username  (@ followed by a digit is a time: @3pm)
+//   repeat:   every day, every 2 weeks, every other monday, every weekday,
+//             every mon and thu, every 15th, tous les lundis, toutes les 2 semaines
 //   date:     *tomorrow  (the star opens date suggestions; it is optional)
 
-import {addDays, endOfDay, startOfDay, withMinutes} from './dates'
+import type {Task} from '@/api/types'
+import {addDays, endOfDay, getSchedule, moveSchedule, schedulePatch, startOfDay, withMinutes, type SchedulePatch} from './dates'
+import {emptySpec, repeatPatch, WORKDAYS, type RepeatFreq, type RepeatSpec} from './repeat'
 import type {Level} from './tasks'
 
 export interface Parsed {
@@ -22,6 +26,12 @@ export interface Parsed {
 	list: string | null
 	/** Usernames after @. */
 	assignees: string[]
+	repeat: RepeatSpec | null
+	/**
+	 * Set when a repeat was typed without a date or time: the first day on or
+	 * after `from` it falls on, so a date chosen elsewhere can be kept.
+	 */
+	repeatStart: ((from: Date) => Date) | null
 	/** Text fragments that were recognised, for highlighting. */
 	matches: string[]
 }
@@ -46,8 +56,26 @@ const MONTHS: Record<string, number> = {
 	dec: 11, december: 11, decembre: 11, décembre: 11, déc: 11,
 }
 
+const SHORT_WEEKDAYS: Record<string, number> = {
+	sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6,
+}
+
+const NUMBERS: Record<string, number> = {
+	other: 2, second: 2, two: 2, deux: 2, three: 3, third: 3, trois: 3, four: 4, quatre: 4,
+}
+
+const UNITS: [RegExp, RepeatFreq][] = [
+	[/^(day|jour)/i, 'DAILY'], [/^(week|semaine)/i, 'WEEKLY'], [/^(month|mois)/i, 'MONTHLY'], [/^(year|an)/i, 'YEARLY'],
+]
+
 const MONTH_RE = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('|')
 const WEEKDAY_RE = Object.keys(WEEKDAYS).join('|')
+
+// Weekdays after "every", where short and plural names are safe to read.
+const REPEAT_DAY = `(?:${[...Object.keys(WEEKDAYS), ...Object.keys(SHORT_WEEKDAYS)].sort((a, b) => b.length - a.length).join('|')})s?`
+const REPEAT_DAYS = String.raw`${REPEAT_DAY}(?:(?:\s*,\s*|\s+)(?:(?:and|et|&)\s+)?(?:(?:every|les)\s+)?${REPEAT_DAY})*`
+const EVERY = String.raw`(?:every|each|chaque|tous\s+les|toutes\s+les)`
+const COUNT = String.raw`(?:(\d{1,2}|${Object.keys(NUMBERS).join('|')})\s+)?`
 
 // A time token: 15:00, 15h, 15h30, 3pm, 3:30pm, 3 pm
 const TIME = String.raw`(\d{1,2})(?:(?::|h)(\d{2})?)?\s*(am|pm)?`
@@ -120,6 +148,38 @@ export function parseQuickAdd(input: string, now = new Date(), listNames: string
 	const listM = list === null ? take(/\s[~^]([\p{L}\p{N}_\-]+)(?=\s)/u) : null
 	if (listM) list = listM[1]
 
+	// repeat, before the date: "every monday" is not just next Monday
+	let repeat: RepeatSpec | null = null
+	let monthDate: number | null = null
+	const interval = (v?: string) => v ? NUMBERS[v.toLowerCase()] ?? Math.max(1, parseInt(v, 10)) : 1
+	const weekdays = (v: string) => [...new Set((v.toLowerCase().match(/\p{L}+/gu) ?? [])
+		.map(w => WEEKDAYS[w] ?? SHORT_WEEKDAYS[w] ?? WEEKDAYS[w.replace(/s$/, '')] ?? SHORT_WEEKDAYS[w.replace(/s$/, '')])
+		.filter(d => d !== undefined))].sort()
+	const every = (rest: string) => take(new RegExp(String.raw`\s${EVERY}\s+${rest}(?=\s)`, 'iu'))
+	let rm: RegExpMatchArray | null
+	if ((rm = every(String.raw`(?:month\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)(?:\s+of\s+the\s+month)?|(\d{1,2})\s+du\s+mois)`))
+		?? (rm = take(/\sle\s+(\d{1,2})(?:er)?\s+de\s+chaque\s+mois(?=\s)/i))) {
+		const n = parseInt(rm[1] ?? rm[2] ?? rm[3], 10)
+		repeat = emptySpec('MONTHLY')
+		if (n >= 1 && n <= 31) monthDate = n
+	} else if ((rm = every(String.raw`(?:weekdays?|workdays?|jours?\s+(?:ouvrés?|ouvrables?))`))) {
+		repeat = {...emptySpec('WEEKLY'), weekdays: [...WORKDAYS]}
+	} else if ((rm = every(String.raw`(?:weekends?|week-ends?)`))) {
+		repeat = {...emptySpec('WEEKLY'), weekdays: [0, 6]}
+	} else if ((rm = every(String.raw`${COUNT}(?:weeks?|semaines?)\s+(?:on\s+|le\s+|les\s+)(${REPEAT_DAYS})`)) ?? (rm = every(`${COUNT}(${REPEAT_DAYS})`))) {
+		repeat = {...emptySpec('WEEKLY'), interval: interval(rm[1]), weekdays: weekdays(rm[2])}
+	} else if ((rm = every(`${COUNT}(days?|jours?|weeks?|semaines?|months?|mois|years?|années?|ans?)`))) {
+		repeat = {...emptySpec(UNITS.find(([re]) => re.test(rm![2]))![1]), interval: interval(rm[1])}
+	}
+	const repeatStart = (from: Date): Date => {
+		// Two months reach every day of the month, the 31st included.
+		for (let i = 0; i < 62; i++) {
+			const d = addDays(from, i)
+			if (repeat?.weekdays.length ? repeat.weekdays.includes(d.getDay()) : !monthDate || d.getDate() === monthDate) return d
+		}
+		return from
+	}
+
 	// date
 	let day: Date | null = null
 	const today = startOfDay(now)
@@ -188,16 +248,34 @@ export function parseQuickAdd(input: string, now = new Date(), listNames: string
 		let base = day ?? today
 		// A bare time that already passed today means tomorrow.
 		if (!day && startMin < now.getHours() * 60 + now.getMinutes()) base = addDays(today, 1)
+		if (repeat) base = repeatStart(base)
 		date = withMinutes(base, startMin)
 		if (endMin !== null) end = withMinutes(base, endMin)
-	} else if (day) {
-		date = endOfDay(day)
+	} else if (day || repeat) {
+		// A repeat needs a date to count from.
+		date = endOfDay(repeat ? repeatStart(day ?? today) : day!)
 		allDay = true
 	}
 
 	const title = text.replace(/\s+/g, ' ').trim()
-	return {title: title || input.trim(), date, allDay, end, priority, labels, list, assignees, matches}
+	return {
+		title: title || input.trim(), date, allDay, end, priority, labels, list, assignees, matches, repeat,
+		repeatStart: repeat && !day && startMin === null ? repeatStart : null,
+	}
 }
+
+/** The date and repeat fields typed, over the ones the task would get otherwise. */
+export function parsedDates(p: Parsed, base: TaskDates = {}): Partial<SchedulePatch & ReturnType<typeof repeatPatch>> {
+	if (!p.date) return {}
+	const chosen = p.repeatStart && getSchedule(base as Task)
+	const first = chosen ? p.repeatStart!(chosen.start) : p.date
+	const schedule = !chosen
+		? schedulePatch(p.date, p.allDay, p.end)
+		: first.getTime() === chosen.start.getTime() ? {} : moveSchedule(chosen, first, chosen.allDay)
+	return {...schedule, ...(p.repeat ? repeatPatch(p.repeat, first) : {})}
+}
+
+type TaskDates = Partial<Pick<Task, 'due_date' | 'start_date' | 'end_date'>>
 
 function monthDay(d: number, monthName: string, yearStr: string | undefined, today: Date): Date | null {
 	const month = MONTHS[monthName.toLowerCase().replace('.', '')]

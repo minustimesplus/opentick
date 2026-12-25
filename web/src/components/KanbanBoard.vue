@@ -5,9 +5,9 @@ import TaskCheckbox from './TaskCheckbox.vue'
 import Popover from './Popover.vue'
 import type {Project, Task} from '@/api/types'
 import {parentId, useData} from '@/stores/data'
-import {isOverdue, schedulePatch, taskDateLabel} from '@/lib/dates'
+import {isOverdue, taskDateLabel} from '@/lib/dates'
 import {labelColor} from '@/lib/tasks'
-import {parseQuickAdd} from '@/lib/parse'
+import {parsedDates, parseQuickAdd} from '@/lib/parse'
 import {openTaskMenu, ui} from '@/lib/ui'
 import {t} from '@/lib/i18n'
 import {BUCKET_STEP, useBuckets, type Bucket} from '@/lib/useBuckets'
@@ -73,7 +73,7 @@ async function addTask(bucket: number) {
 	const p = draft.value.trim() ? parseQuickAdd(draft.value) : null
 	draft.value = ''
 	if (!p?.title) return
-	const body = {title: p.title, project_id: props.project.id, ...(p.date ? schedulePatch(p.date, p.allDay, p.end) : {}), ...(p.priority !== null ? {priority: p.priority} : {})}
+	const body = {title: p.title, project_id: props.project.id, ...parsedDates(p), ...(p.priority !== null ? {priority: p.priority} : {})}
 	const created = await data.createTask(body, p.labels)
 	if (!created) return
 	const col = columns.value.find(c => c.bucket.id === bucket)

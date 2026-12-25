@@ -9,7 +9,7 @@ Legend: ✅ implemented · ❌ not implemented
 | Feature | Status |
 | --- | --- |
 | Create, edit, complete and delete tasks | ✅ |
-| Quick add with smart parsing (dates, times, `!priority`, `#tags`, `~list`) and suggestions, in English and French | ✅ |
+| Quick add with smart parsing (dates, times, repeats, `!priority`, `#tags`, `~list`) and suggestions, in English and French | ✅ |
 | Due dates, all-day and timed tasks, time ranges | ✅ |
 | Priorities (high / medium / low / none) | ✅ |
 | Tags (add, create, color) | ✅ |

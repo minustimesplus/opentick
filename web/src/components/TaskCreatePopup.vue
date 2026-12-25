@@ -8,8 +8,8 @@ import ListPicker from './ListPicker.vue'
 import MarkdownEditor from './MarkdownEditor.vue'
 import type {Task} from '@/api/types'
 import {useData, type TaskPatch} from '@/stores/data'
-import {parseQuickAdd} from '@/lib/parse'
-import {getSchedule, scheduleLabel, schedulePatch} from '@/lib/dates'
+import {parsedDates, parseQuickAdd} from '@/lib/parse'
+import {getSchedule, scheduleLabel} from '@/lib/dates'
 import {PRIORITY_COLORS, splitEmoji, type Level} from '@/lib/tasks'
 import {t} from '@/lib/i18n'
 
@@ -72,7 +72,7 @@ async function save() {
 		project_id: projectId.value,
 	}
 	if (description.value.trim()) body.description = description.value
-	if (parsed.date) Object.assign(body, schedulePatch(parsed.date, parsed.allDay, parsed.end))
+	Object.assign(body, parsedDates(parsed, body))
 	if (parsed.priority !== null) body.priority = parsed.priority
 	const name = parsed.list?.toLowerCase()
 	const list = name ? data.realProjects.find(p => splitEmoji(p.title).name.toLowerCase().startsWith(name)) : null
