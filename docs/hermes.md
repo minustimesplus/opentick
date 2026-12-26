@@ -3,8 +3,8 @@
 [Hermes](https://hermesagent.com) is an AI agent you run yourself. Connected to
 OpenTick, it answers in the AI chat: it reads your tasks, searches the web,
 remembers what you tell it, and asks before it changes a task. It works in the
-desktop app and in the browser, also on a phone. The native Android app has no
-chat yet.
+desktop app and in the browser, also on a phone, and in the native Android app
+(tap Chat at the top of the drawer).
 
 The chat is off until you set it up, in two steps.
 
