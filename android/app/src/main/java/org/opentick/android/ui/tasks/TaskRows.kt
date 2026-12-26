@@ -57,6 +57,8 @@ fun TaskRows(
     onDelete: (TaskEntity) -> Unit,
     onDrop: RowDrop? = null,
 ) {
+    // Selecting several tasks: a tap picks a row instead of opening it.
+    val picked by vm.picked.collectAsState()
     val folded by vm.prefs.collapsedTasks.collectAsState()
     val collapsed = remember(folded) { folded.mapNotNull { it.removePrefix("t").toLongOrNull() }.toSet() }
     val rows = nest(tasks, collapsed)
@@ -98,11 +100,12 @@ fun TaskRows(
                     labels = t.labelIdList.mapNotNull { data.labelMap[it] },
                     showProject = showProject,
                     onToggle = { vm.toggleDone(t) },
-                    onClick = { vm.openTaskId.value = t.id },
+                    onClick = { if (picked == null) vm.openTaskId.value = t.id else vm.togglePicked(t.id) },
+                    selected = picked?.contains(t.id) == true,
                     onDelete = { onDelete(t) },
-                    onLongClick = { vm.actionsTaskId.value = t.id },
+                    onLongClick = { if (picked == null) vm.actionsTaskId.value = t.id else vm.togglePicked(t.id) },
                     nesting = RowNesting(n.depth, n.childCount, t.id in collapsed) { toggleFold(t.id) },
-                    gestures = onDrop?.let {
+                    gestures = onDrop?.takeIf { picked == null }?.let {
                         Modifier.rowGestures(
                             t.id,
                             onClick = { vm.openTaskId.value = t.id },

@@ -20,6 +20,7 @@ import org.opentick.android.ui.MainScreen
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Tab
 import org.opentick.android.ui.auth.LoginScreen
+import org.opentick.android.ui.share.InviteLink
 import org.opentick.android.ui.theme.OpenTickTheme
 import org.opentick.android.widget.parseWidgetKey
 
@@ -65,8 +66,17 @@ class MainActivity : ComponentActivity() {
             vm.handleOAuthCallback(data) { err -> oauthError = err }
             return
         }
+        if (intent.action == Intent.ACTION_VIEW && data != null && InviteLink.find(data.toString()) != null) {
+            vm.prefs.setPendingInvite(data.toString())
+            return
+        }
         if (intent.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            // An invitation link shared into the app, e.g. from a mail, is one to open.
+            if (text != null && text.none { it.isWhitespace() } && InviteLink.find(text) != null) {
+                vm.prefs.setPendingInvite(text)
+                return
+            }
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
             if (!text.isNullOrBlank() && vm.prefs.mode.value != AccountMode.NONE) {
                 lifecycleScope.launch {

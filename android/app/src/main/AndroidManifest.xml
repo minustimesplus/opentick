@@ -41,6 +41,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="vikunja-opentick" android:host="oauth" />
             </intent-filter>
+            <!-- Invitations to a list on OpenTick Cloud. Other servers' links are pasted under Notifications or shared to the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="opentick-b9732eb8fdac.herokuapp.com" android:pathPrefix="/invite/" />
+            </intent-filter>
             <!-- Share text into OpenTick to create a task -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

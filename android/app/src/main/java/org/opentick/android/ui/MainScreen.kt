@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.People
@@ -84,8 +83,15 @@ import org.opentick.android.ui.settings.NotificationSettings
 import org.opentick.android.ui.settings.PomoSettings
 import org.opentick.android.ui.settings.SettingsScreen
 import org.opentick.android.ui.settings.TabBarSettings
+import org.opentick.android.ui.share.AlertsPage
+import org.opentick.android.ui.share.CollaborateSettings
+import org.opentick.android.ui.share.InviteLink
+import org.opentick.android.ui.share.JoinDialog
 import org.opentick.android.ui.stats.StatisticsScreen
+import org.opentick.android.ui.tasks.ArchivedPage
 import org.opentick.android.ui.tasks.ListDrawer
+import org.opentick.android.ui.tasks.ListSheets
+import org.opentick.android.ui.tasks.SummaryScreen
 import org.opentick.android.ui.tasks.TaskDetailScreen
 import org.opentick.android.ui.tasks.TaskListScreen
 import org.opentick.android.ui.tasks.TrashScreen
@@ -167,8 +173,9 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
     val snack by vm.snack.collectAsState()
     LaunchedEffect(snack) {
         val s = snack ?: return@LaunchedEffect
-        vm.snack.value = null
         val r = snackbar.showSnackbar(s.text, s.action, withDismissAction = s.action != null, duration = SnackbarDuration.Short)
+        // Only now: clearing it restarts this effect, which would take the snackbar away.
+        vm.snack.compareAndSet(s, null)
         if (r == SnackbarResult.ActionPerformed) s.run?.invoke()
     }
     val actionsTask by vm.actionsTaskId.collectAsState()
@@ -226,6 +233,10 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                     Page.ABOUT -> AboutPage(vm)
                     Page.SEARCH -> SearchScreen(vm)
                     Page.TRASH -> TrashScreen(vm)
+                    Page.ALERTS -> AlertsPage(vm)
+                    Page.COLLABORATE -> CollaborateSettings(vm)
+                    Page.SUMMARY -> SummaryScreen(vm)
+                    Page.ARCHIVED -> ArchivedPage(vm)
                 }
             }
         }
@@ -238,7 +249,12 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
         actionsTask?.let { id -> TaskActionsSheet(vm, id) { vm.actionsTaskId.value = null } }
         agentSend?.let { (id, agent) -> AgentSendSheet(vm, id, agent) { vm.agentSend.value = null } }
 
+        ListSheets(vm) { scope.launch { drawer.close() } }
+
         FocusPrompts(vm)
+
+        val invite by vm.prefs.pendingInvite.collectAsState()
+        invite?.let { InviteLink.find(it) }?.let { JoinDialog(vm, it) }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 70.dp))
 

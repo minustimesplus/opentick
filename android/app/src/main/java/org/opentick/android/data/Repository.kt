@@ -1,6 +1,7 @@
 package org.opentick.android.data
 
 import android.util.Log
+import androidx.compose.runtime.getValue
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import org.opentick.android.util.RepeatFields
@@ -13,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import org.opentick.android.data.ApiException
 
 sealed interface SyncState {
     data object Idle : SyncState
@@ -167,6 +169,14 @@ class Repository(
         val p = projects.get(id) ?: return@withContext
         projects.update(p.copy(title = title.trim(), hexColor = hexColor, dirty = true, version = p.version + 1))
         changed()
+    }
+
+    suspend fun getProject(id: Long): ProjectEntity? = withContext(Dispatchers.IO) { projects.get(id) }
+    suspend fun projectOf(serverId: Long): ProjectEntity? = withContext(Dispatchers.IO) { projects.byServerId(serverId) }
+
+    /** Moves a list on this phone; the server is told by the caller. */
+    suspend fun placeProject(id: Long, position: Double) = withContext(Dispatchers.IO) {
+        projects.get(id)?.let { projects.update(it.copy(position = position)) }
     }
 
     suspend fun deleteProject(id: Long) = withContext(Dispatchers.IO) {

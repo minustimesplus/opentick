@@ -68,7 +68,7 @@ class SyncTest {
 
     private fun signIn(): String {
         val user = "droidtest" + System.nanoTime().toString().takeLast(9)
-        api.register(server!!, user, "$user@example.com", "password12345")
+        api.registerForTest(server!!, user)
         val (token, refresh) = api.login(server, user, "password12345", null)
         assertNotNull("refresh token cookie", refresh)
         prefs.serverUrl = server

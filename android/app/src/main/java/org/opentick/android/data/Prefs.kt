@@ -1,10 +1,17 @@
 package org.opentick.android.data
 
 import android.content.Context
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import org.opentick.android.ui.Tab
+import org.opentick.android.ui.focus.FocusStore
+import org.opentick.android.ui.people.PhoneSuggestion
 
 /** What the app is signed in to. */
 enum class AccountMode { NONE, LOCAL, SERVER }
@@ -55,6 +62,15 @@ class Prefs(context: Context) {
     /** 0 = follow system, 1 = light, 2 = dark */
     private val _theme = MutableStateFlow(sp.getInt("theme", 0))
     val theme: StateFlow<Int> = _theme
+
+    private val _pendingInvite = MutableStateFlow(sp.getString("pending_invite", null))
+    /** An invitation link opened but not answered yet; signing in may leave the app in between. */
+    val pendingInvite: StateFlow<String?> = _pendingInvite
+    fun setPendingInvite(link: String?) {
+        sp.edit().putString("pending_invite", link).apply()
+        _pendingInvite.value = link
+    }
+
     fun setTheme(v: Int) {
         sp.edit().putInt("theme", v).apply()
         _theme.value = v

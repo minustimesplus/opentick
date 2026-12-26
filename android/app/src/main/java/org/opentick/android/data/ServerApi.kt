@@ -1,5 +1,6 @@
 package org.opentick.android.data
 
+import android.content.Context
 import java.net.URLEncoder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
@@ -376,6 +377,12 @@ const val ERR_ALREADY_HAS_ACCESS = 7002
 const val ERR_INVITATION_EXISTS = 24002
 
 fun Api.members(projectId: Long): List<ApiMember> = getAll("/projects/$projectId/users", maxPages = 5)
+
+@Serializable
+private data class ProjectOwner(val owner: ApiMember? = null)
+
+/** Who made a list; not one of its [members]. */
+fun Api.projectOwner(projectId: Long): ApiMember? = request<ProjectOwner>("GET", "/projects/$projectId").owner
 fun Api.invitations(projectId: Long): List<ApiInvitation> = getAll("/projects/$projectId/invitations", maxPages = 5)
 
 /** Invites an email address or a username, or makes a join link when [who] is null. */
@@ -432,6 +439,40 @@ fun Api.declineInvitation(id: Long) { send("DELETE", "/project-invitations/$id",
 
 fun Api.previewInvitation(token: String): InvitationPreview =
     request("POST", "/project-invitations/preview", buildJsonObject { put("token", token) })
+
+/** Tasks completed or given up in a period, also ones the phone no longer keeps. */
+fun Api.closedTasks(from: Long, to: Long): List<ApiTask> {
+    fun date(ms: Long) = (formatServerDate(ms) as JsonPrimitive).content
+    return tasks("done = true && done_at >= \"${date(from)}\" && done_at < \"${date(to)}\"", maxPages = 10)
+}
+
+// ─── Notifications ────────────────────────────────────────────────────
+
+@Serializable
+data class ApiNotification(
+    val id: Long = 0,
+    /** What happened, e.g. task.done; [notification] holds who and what. */
+    val name: String = "",
+    val notification: JsonObject = JsonObject(emptyMap()),
+    @SerialName("read_at") val readAt: String? = null,
+    val created: String = "",
+) {
+    val read get() = parseServerDate(readAt) != null
+}
+
+fun Api.notifications(): List<ApiNotification> = getAll("/notifications", maxPages = 1)
+fun Api.markNotificationsRead() { send("POST", "/notifications", null, false) }
+
+// ─── Folders and the order of lists ───────────────────────────────────
+
+/** Puts a list in a folder (another list), or at the top level for 0. */
+fun Api.setParentProject(projectId: Long, parent: Long) {
+    send("PATCH", "/projects/$projectId", buildJsonObject { put("parent_project_id", parent) }, true)
+}
+
+fun Api.setProjectPosition(projectId: Long, position: Double) {
+    send("PATCH", "/projects/$projectId", buildJsonObject { put("position", position) }, true)
+}
 
 // ─── Archived lists ───────────────────────────────────────────────────
 

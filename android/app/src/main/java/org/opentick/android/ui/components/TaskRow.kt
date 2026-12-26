@@ -46,9 +46,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Date
 import org.opentick.android.data.LabelEntity
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.data.TaskEntity
+import org.opentick.android.ui.tasks.TaskRows
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.Green
 import org.opentick.android.ui.theme.LocalExtra
@@ -105,6 +107,7 @@ fun TaskRow(
     nesting: RowNesting = RowNesting.NONE,
     /** Replaces the row's tap and long press, e.g. to also drag it (see TaskRows). */
     gestures: Modifier? = null,
+    selected: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberSwipeToDismissBoxState(
@@ -136,7 +139,7 @@ fun TaskRow(
             }
         },
     ) {
-        TaskRowContent(task, project, labels, showProject, onToggle, onClick, onLongClick, nesting, gestures)
+        TaskRowContent(task, project, labels, showProject, onToggle, onClick, onLongClick, nesting, gestures, selected)
     }
 }
 
@@ -159,13 +162,14 @@ fun TaskRowContent(
     onLongClick: (() -> Unit)? = null,
     nesting: RowNesting = RowNesting.NONE,
     gestures: Modifier? = null,
+    selected: Boolean = false,
 ) {
     val p = LocalExtra.current
     Box {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(p.card)
+            .background(if (selected) p.selected else p.card)
             .then(gestures ?: Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick))
             .heightIn(min = 48.dp)
             .padding(start = 8.dp + SUBTASK_INDENT * nesting.depth, end = 16.dp),

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Replay
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
@@ -69,35 +69,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.add
 import org.opentick.android.data.AgentConfig
-import org.opentick.android.data.TaskEntity
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Snack
+import org.opentick.android.ui.components.IconAction
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.priorityColor
-import org.opentick.android.util.allDayMillis
-import org.opentick.android.util.isAllDay
 import org.opentick.android.util.startOfWeek
-import org.opentick.android.util.toLocalDateTime
-import org.opentick.android.util.toMillis
 import org.opentick.android.util.today
 
 val AGENTS = listOf("claude", "instinct")
 fun agentName(agent: String) = if (agent == "claude") "Claude" else "Instinct"
-
-/** Moves the due date to another day, keeping the time of a timed task. */
-fun dueOn(task: TaskEntity, day: LocalDate): Long {
-    val due = task.dueDate
-    return if (due == null || isAllDay(due)) allDayMillis(day) else day.atTime(due.toLocalDateTime().toLocalTime()).toMillis()
-}
 
 /**
  * What you can do with a task, opened by a long press on it. Same actions as
@@ -127,11 +116,11 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
             )
             SectionLabel("Date")
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconAction(Icons.Outlined.WbSunny, "Today") { vm.update(task.id) { it.copy(dueDate = dueOn(it, t0)) }; onDismiss() }
-                IconAction(Icons.Outlined.WbTwilight, "Tomorrow") { vm.update(task.id) { it.copy(dueDate = dueOn(it, t0.plusDays(1))) }; onDismiss() }
-                IconAction(null, "Next week", text = "+7") { vm.update(task.id) { it.copy(dueDate = dueOn(it, startOfWeek(t0).plusDays(7))) }; onDismiss() }
+                IconAction(Icons.Outlined.WbSunny, "Today") { vm.update(task.id) { it.movedToDay(t0) }; onDismiss() }
+                IconAction(Icons.Outlined.WbTwilight, "Tomorrow") { vm.update(task.id) { it.movedToDay(t0.plusDays(1)) }; onDismiss() }
+                IconAction(null, "Next week", text = "+7") { vm.update(task.id) { it.movedToDay(startOfWeek(t0).plusDays(7)) }; onDismiss() }
                 IconAction(Icons.Outlined.CalendarMonth, "Pick date") { pickDate = true }
-                IconAction(Icons.Outlined.EventBusy, "Clear") { vm.update(task.id) { it.copy(dueDate = null) }; onDismiss() }
+                IconAction(Icons.Outlined.EventBusy, "Clear") { vm.update(task.id) { it.movedTo(null) }; onDismiss() }
             }
             SectionLabel("Priority")
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -153,6 +142,7 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
                 ActionRow(Icons.Outlined.HourglassEmpty, "Start the stopwatch") { vm.startFocus(task.id, "stopwatch"); onDismiss() }
             }
             ActionRow(Icons.Outlined.PushPin, if (task.pinned) "Unpin" else "Pin") { vm.update(task.id) { it.copy(isFavorite = !it.pinned) }; onDismiss() }
+            if (vm.canPick.collectAsState().value) ActionRow(Icons.Outlined.Checklist, "Select") { vm.picked.value = setOf(task.id); onDismiss() }
             ActionRow(Icons.Outlined.ContentCopy, "Duplicate") { vm.duplicate(task); onDismiss() }
             if (vm.agentsAvailable()) {
                 HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
@@ -177,7 +167,7 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
         }
     }
     if (pickDate) {
-        DueDateSheet(task.dueDate, { d -> vm.update(task.id) { it.copy(dueDate = d) }; pickDate = false; onDismiss() }, { pickDate = false }, repeatLabel = if (task.isRepeating) "Repeats" else null)
+        DueDateSheet(task.dueDate, { d -> vm.update(task.id) { it.movedTo(d) }; pickDate = false; onDismiss() }, { pickDate = false }, repeatLabel = if (task.isRepeating) "Repeats" else null)
     }
 }
 
@@ -187,7 +177,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun IconAction(icon: ImageVector?, label: String, tint: Color? = null, selected: Boolean = false, text: String? = null, onClick: () -> Unit) {
+internal fun IconAction(icon: ImageVector?, label: String, tint: Color? = null, selected: Boolean = false, text: String? = null, onClick: () -> Unit) {
     val p = LocalExtra.current
     Column(
         Modifier.width(62.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) p.selected else Color.Transparent)

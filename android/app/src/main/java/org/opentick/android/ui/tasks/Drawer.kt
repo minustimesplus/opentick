@@ -33,14 +33,19 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AllInbox
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AssignmentInd
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -79,10 +84,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.add
 import org.opentick.android.data.AccountMode
 import org.opentick.android.data.ProjectEntity
+import org.opentick.android.data.SyncState
 import org.opentick.android.data.chat
 import org.opentick.android.data.countdowns
 import org.opentick.android.data.statistics
 import org.opentick.android.ui.ListSel
+import org.opentick.android.ui.ListSheet
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Page
 import org.opentick.android.ui.SmartList
@@ -99,8 +106,6 @@ import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.parseHex
 import org.opentick.android.util.splitEmoji
 
-val LIST_COLORS = listOf("", "e5484d", "f5a623", "f2c94c", "2bb673", "26a69a", "4772fa", "8e5cf7", "e86fb8", "8c8c8c")
-
 /** TickTick's sidebar: profile, smart lists, tags, lists and folders, Completed and Trash. */
 @Composable
 fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
@@ -111,12 +116,17 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
     val legacy by vm.prefs.smartLists.collectAsState()
     val trashFull by vm.trashNonEmpty.collectAsState()
     val filters by vm.extras.savedFilters.collectAsState()
+    val archived by vm.lists.archived.collectAsState()
+    val agents by vm.lists.agents.collectAsState()
+    val invitations by vm.sharing.invitations.collectAsState()
+    val notifications by vm.sharing.notifications.collectAsState()
+    val mode by vm.prefs.mode.collectAsState()
+    val sync by vm.syncState.collectAsState()
     val p = LocalExtra.current
     val counts = vm.counts(data)
-    val smart = remember(views, legacy, data, counts, trashFull) { vm.visibleSmartLists(data, counts, trashFull) }
+    val smart = remember(views, legacy, data, counts, trashFull, filters) { vm.visibleSmartLists(data, counts, trashFull) }
     LaunchedEffect(views, legacy) { vm.probeTrash() }
-    var editing by remember { mutableStateOf<ProjectEntity?>(null) }
-    var creatingList by remember { mutableStateOf(false) }
+    LaunchedEffect(mode, sync is SyncState.Idle) { if (sync is SyncState.Idle) vm.refreshLists() }
     var creatingTag by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Any?>(null) }
@@ -144,6 +154,11 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 Avatar(name, 40.dp)
                 Spacer(Modifier.width(22.dp))
                 Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (mode == AccountMode.SERVER) Box {
+                    IconButton(onClick = { page(Page.ALERTS) }) { Icon(Icons.Outlined.Notifications, "Notifications", tint = p.icon, modifier = Modifier.size(25.dp)) }
+                    val unread = invitations.isNotEmpty() || withoutOpenInvitations(notifications, invitations).any { !it.read }
+                    if (unread) Box(Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(8.dp).clip(CircleShape).background(PrioHigh))
+                }
                 IconButton(onClick = { page(Page.SEARCH) }) { Icon(Icons.Outlined.Search, "Search", tint = p.icon, modifier = Modifier.size(25.dp)) }
                 IconButton(onClick = { page(Page.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings", tint = p.icon, modifier = Modifier.size(25.dp)) }
             }
@@ -167,6 +182,9 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 }
                 if ("assigned" in smart) item {
                     DrawerItem({ Icon(Icons.Outlined.AssignmentInd, null, tint = Accent, modifier = Modifier.size(23.dp)) }, "Assigned to Me", counts[SmartList.ASSIGNED], sel == ListSel.Smart(SmartList.ASSIGNED)) { pick(ListSel.Smart(SmartList.ASSIGNED)) }
+                }
+                if ("summary" in smart) item {
+                    DrawerItem({ Icon(Icons.Outlined.Summarize, null, tint = Color(0xFF9B6CFF), modifier = Modifier.size(23.dp)) }, "Summary", null, false) { page(Page.SUMMARY) }
                 }
                 if ("tags" in smart) {
                     item {
@@ -197,28 +215,37 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                     if (kids.isNotEmpty()) {
                         val open = openFolders[proj.id] == true
                         item(key = "f${proj.id}") {
-                            DrawerItem(
-                                { Icon(Icons.Filled.Folder, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(24.dp)) },
-                                splitEmoji(proj.title).second, counts[proj.id], sel == ListSel.Project(proj.id),
-                                trailing = { Chevron(open) },
-                            ) { openFolders[proj.id] = !open }
+                            Box {
+                                DrawerItem(
+                                    { Icon(Icons.Filled.Folder, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(24.dp)) },
+                                    splitEmoji(proj.title).second, counts[proj.id], sel == ListSel.Project(proj.id),
+                                    trailing = { Chevron(open) }, onLongClick = { menuFor = proj },
+                                ) { openFolders[proj.id] = !open }
+                                ListMenu(vm, proj, data.topLevel, menuFor == proj) { menuFor = null }
+                            }
                         }
-                        if (open) items(kids, key = { "p${it.id}" }) { kid -> ProjectItem(kid, counts, sel, true, menuFor, { menuFor = it }, { editing = it }, vm, ::pick) }
+                        if (open) items(kids, key = { "p${it.id}" }) { kid -> ProjectItem(kid, kids, counts, sel, true, agents[kid.serverId]?.agent, menuFor, { menuFor = it }, vm, ::pick) }
                     } else {
-                        item(key = "p${proj.id}") { ProjectItem(proj, counts, sel, false, menuFor, { menuFor = it }, { editing = it }, vm, ::pick) }
+                        item(key = "p${proj.id}") { ProjectItem(proj, data.topLevel, counts, sel, false, agents[proj.serverId]?.agent, menuFor, { menuFor = it }, vm, ::pick) }
                     }
                 }
-                // Saved filters (made on the web); the server evaluates them, so they need a connection.
-                if (filters.isNotEmpty()) {
+                // Saved filters; the server evaluates them, so they need a connection.
+                if ("filters" in smart && filters.isNotEmpty()) {
                     item { DrawerDivider() }
                     items(filters, key = { "f${it.projectId}" }) { f ->
-                        DrawerItem(
-                            { Icon(Icons.Outlined.FilterAlt, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) },
-                            f.title, null, sel == ListSel.Filter(f.projectId),
-                        ) { pick(ListSel.Filter(f.projectId)) }
+                        Box {
+                            DrawerItem(
+                                { Icon(Icons.Outlined.FilterAlt, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) },
+                                f.title, null, sel == ListSel.Filter(f.projectId), onLongClick = { menuFor = f },
+                            ) { pick(ListSel.Filter(f.projectId)) }
+                            DropdownMenu(menuFor == f, { menuFor = null }) {
+                                DropdownMenuItem(text = { Text("Edit") }, onClick = { menuFor = null; vm.listSheet.value = ListSheet.EditFilter(f) })
+                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menuFor = null; vm.listSheet.value = ListSheet.DeleteFilter(f) })
+                            }
+                        }
                     }
                 }
-                if ("completed" in smart || "wontDo" in smart || "trash" in smart) item { DrawerDivider() }
+                if ("completed" in smart || "wontDo" in smart || "trash" in smart || archived.isNotEmpty()) item { DrawerDivider() }
                 if ("completed" in smart) item {
                     DrawerItem({ Icon(Icons.Filled.CheckBox, null, tint = Green, modifier = Modifier.size(25.dp)) }, "Completed", null, sel == ListSel.Smart(SmartList.COMPLETED)) { pick(ListSel.Smart(SmartList.COMPLETED)) }
                 }
@@ -227,6 +254,9 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 }
                 if ("trash" in smart) item {
                     DrawerItem({ Icon(Icons.Filled.Delete, null, tint = Accent, modifier = Modifier.size(25.dp)) }, "Trash", null, false) { page(Page.TRASH) }
+                }
+                if (archived.isNotEmpty()) item {
+                    DrawerItem({ Icon(Icons.Outlined.Archive, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) }, "Archived Lists", null, false) { page(Page.ARCHIVED) }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
             }
@@ -242,7 +272,8 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                         Text("Add", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                     }
                     DropdownMenu(addMenu, { addMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = p.card) {
-                        DropdownMenuItem(text = { Text("List") }, onClick = { addMenu = false; creatingList = true })
+                        DropdownMenuItem(text = { Text("List") }, onClick = { addMenu = false; vm.listSheet.value = ListSheet.Edit(null) })
+                        if (mode == AccountMode.SERVER) DropdownMenuItem(text = { Text("Filter") }, onClick = { addMenu = false; vm.listSheet.value = ListSheet.EditFilter(null) })
                         DropdownMenuItem(text = { Text("Tag") }, onClick = { addMenu = false; creatingTag = true })
                     }
                 }
@@ -252,18 +283,6 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
         }
     }
 
-    if (creatingList || editing != null) {
-        ListDialog(
-            initial = editing,
-            onSave = { title, color ->
-                val e = editing
-                if (e != null) vm.updateProject(e.id, title, color) else vm.createProject(title, color)
-                creatingList = false; editing = null
-                if (e == null) onPicked()
-            },
-            onDismiss = { creatingList = false; editing = null },
-        )
-    }
     if (creatingTag) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
@@ -279,12 +298,14 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
 @Composable
 private fun ProjectItem(
     proj: ProjectEntity,
+    siblings: List<ProjectEntity>,
     counts: Map<Any, Int>,
     sel: ListSel,
     indent: Boolean,
+    /** The AI agent new tasks of the list go to, if any. */
+    agent: String?,
     menuFor: Any?,
     setMenu: (Any?) -> Unit,
-    edit: (ProjectEntity) -> Unit,
     vm: MainViewModel,
     pick: (ListSel) -> Unit,
 ) {
@@ -294,11 +315,26 @@ private fun ProjectItem(
             { ListIcon(proj.title, tint = if (proj.hexColor.isNotBlank()) parseHex(proj.hexColor) else p.icon.copy(alpha = 0.8f)) },
             splitEmoji(proj.title).second, counts[proj.id], sel == ListSel.Project(proj.id), indent = indent,
             onLongClick = { setMenu(proj) },
+            trailing = if (agent.isNullOrEmpty()) null else ({ Icon(Icons.Outlined.SmartToy, "New tasks go to ${agentName(agent)}", tint = p.count, modifier = Modifier.size(16.dp)) }),
         ) { pick(ListSel.Project(proj.id)) }
-        DropdownMenu(menuFor == proj, { setMenu(null) }) {
-            DropdownMenuItem(text = { Text("Edit") }, onClick = { edit(proj); setMenu(null) })
-            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { vm.deleteProject(proj.id); setMenu(null) })
-        }
+        ListMenu(vm, proj, siblings, menuFor == proj) { setMenu(null) }
+    }
+}
+
+/** What a long press on a list offers. [siblings] are the lists next to it, to move it among. */
+@Composable
+private fun ListMenu(vm: MainViewModel, list: ProjectEntity, siblings: List<ProjectEntity>, open: Boolean, onDismiss: () -> Unit) {
+    val mode by vm.prefs.mode.collectAsState()
+    @Composable
+    fun Item(title: String, color: Color = Color.Unspecified, onClick: () -> Unit) = DropdownMenuItem(text = { Text(title, color = color) }, onClick = { onDismiss(); onClick() })
+    val i = siblings.indexOfFirst { it.id == list.id }
+    DropdownMenu(open, onDismiss) {
+        Item("Edit") { vm.listSheet.value = ListSheet.Edit(list) }
+        if (mode == AccountMode.SERVER) Item("Share") { vm.listSheet.value = ListSheet.Share(list) }
+        if (i > 0) Item("Move up") { vm.attempt { vm.lists.move(list, siblings, -1) } }
+        if (i in 0 until siblings.lastIndex) Item("Move down") { vm.attempt { vm.lists.move(list, siblings, 1) } }
+        if (mode == AccountMode.SERVER) Item("Archive") { vm.archive(list) }
+        Item("Delete", MaterialTheme.colorScheme.error) { vm.listSheet.value = ListSheet.Delete(list) }
     }
 }
 
@@ -321,7 +357,7 @@ private fun Shortcuts(vm: MainViewModel, open: (Page) -> Unit) {
         }
     }
     if (pages.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, bottom = 10.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 10.dp)) {
         for ((page, icon, name) in pages) {
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { open(page) }.padding(vertical = 8.dp),
@@ -332,7 +368,7 @@ private fun Shortcuts(vm: MainViewModel, open: (Page) -> Unit) {
                     if (page == Page.CHAT && chats.any { it.unread }) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(PrioHigh))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(name, fontSize = 12.sp, color = p.textSecondary, maxLines = 1)
+                Text(name, fontSize = 11.sp, color = p.textSecondary, maxLines = 1)
             }
         }
     }
@@ -388,31 +424,4 @@ private fun DrawerItem(
             trailing()
         }
     }
-}
-
-@Composable
-private fun ListDialog(initial: ProjectEntity?, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var color by remember { mutableStateOf(initial?.hexColor ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add List" else "Edit List") },
-        text = {
-            Column {
-                OutlinedTextField(title, { title = it }, singleLine = true, placeholder = { Text("Name (start with an emoji for an icon)") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
-                    for (c in LIST_COLORS) {
-                        val col = if (c.isEmpty()) LocalExtra.current.divider else parseHex(c)
-                        Box(
-                            Modifier.size(24.dp).clip(CircleShape).background(col).clickable { color = c }
-                                .then(if (color.removePrefix("#") == c) Modifier.padding(7.dp).clip(CircleShape).background(Color.White) else Modifier),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { onSave(title, color) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

@@ -25,10 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +38,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -74,6 +78,10 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.serialization.json.add
 import org.opentick.android.data.countdowns
+import org.opentick.android.ui.components.EditSheet
+import org.opentick.android.ui.components.PickChip
+import org.opentick.android.ui.components.SWATCHES
+import org.opentick.android.ui.components.Swatches
 import org.opentick.android.ui.habits.HabitIcon
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.LocalExtra
@@ -347,4 +355,28 @@ fun PickTime(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         text = { TimePicker(state) },
     )
+}
+
+/** A choice that can be on or off, among others next to it. */
+@Composable
+fun PickChip(text: String, on: Boolean, onClick: () -> Unit) {
+    val p = LocalExtra.current
+    Text(
+        text, fontSize = 13.sp, color = if (on) Accent else p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Accent.copy(alpha = 0.14f) else p.page)
+            .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+    )
+}
+
+/** A sheet with a title, for editing something. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalExtra.current
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.card) {
+        Column(Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
+            content()
+        }
+    }
 }

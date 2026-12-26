@@ -227,7 +227,7 @@ fun CalendarScreen(vm: MainViewModel) {
 
     openEvent?.let { EventSheet(it) { openEvent = null } }
     if (calendarsSheet) {
-        CalendarsSheet(vm.feeds, hiddenCalendars, onToggle = { id, hide -> vm.prefs.setCalendarHidden(id, hide) }, onDismiss = { calendarsSheet = false })
+        CalendarsSheet(vm, hiddenCalendars, onToggle = { id, hide -> vm.prefs.setCalendarHidden(id, hide) }, onDismiss = { calendarsSheet = false })
     }
 
     addAt?.let { (date, time) ->

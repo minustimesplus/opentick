@@ -44,7 +44,7 @@ class ServerFeaturesApiTest {
         })
         val api = Api(prefs)
         val user = name + System.nanoTime().toString().takeLast(9)
-        api.register(server!!, user, "$user@example.com", "password12345")
+        api.registerForTest(server!!, user)
         val (token, refresh) = api.login(server, user, "password12345", null)
         prefs.serverUrl = server
         prefs.accessToken = token

@@ -32,11 +32,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Remove
@@ -150,6 +152,7 @@ fun SettingsScreen(vm: MainViewModel, onSignIn: () -> Unit) {
             SettingsRow(Icons.Filled.MusicNote, Accent, "Sounds & Notifications") { vm.open(Page.NOTIFICATIONS) }
             SettingsRow(Icons.Filled.Timer, Accent, "Pomodoro") { vm.open(Page.POMO_SETTINGS) }
             SettingsRow(Icons.Filled.AutoAwesome, Accent, "AI Features") { vm.open(Page.AI_SETTINGS) }
+            if (mode == AccountMode.SERVER) SettingsRow(Icons.Filled.Group, Accent, "Collaborate") { vm.open(Page.COLLABORATE) }
             SettingsRow(Icons.AutoMirrored.Filled.FormatListBulleted, Accent, "General") { vm.open(Page.GENERAL) }
         }
         SettingsCard {
@@ -341,7 +344,7 @@ fun PomoSettings(vm: MainViewModel) {
 /** Smart lists the phone has, by web key (web Settings > Smart List). */
 private val PHONE_SMART_LISTS = listOf(
     "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "assigned" to "Assigned to Me", "inbox" to "Inbox",
-    "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
+    "summary" to "Summary", "tags" to "Tags", "filters" to "Filters", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
 )
 
 @Composable
@@ -369,7 +372,7 @@ fun GeneralSettings(vm: MainViewModel) {
             }
         }
         Text(
-            "Shared with the web and desktop apps. Summary and saved filters are set there.",
+            "Shared with the web and desktop apps.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
     }

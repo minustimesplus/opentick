@@ -1,5 +1,6 @@
 package org.opentick.android.ui.tasks
 
+import androidx.compose.runtime.getValue
 import org.opentick.android.data.TaskEntity
 import org.opentick.android.data.TimelineScale
 import org.opentick.android.util.isAllDay
@@ -7,10 +8,12 @@ import org.opentick.android.util.startOfWeek
 import org.opentick.android.util.toLocalDateTime
 import org.opentick.android.util.toMillis
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import org.opentick.android.ui.tasks.DatePatch
 
 // The timeline (gantt) view, ported from web/src/lib/timeline.ts. It works in
 // whole days: every dated task is a bar from its first to its last day.
@@ -49,6 +52,27 @@ fun schedulePatch(date: LocalDateTime?, allDay: Boolean, end: LocalDateTime? = n
 }
 
 fun TaskEntity.withDates(p: DatePatch) = copy(dueDate = p.due, startDate = p.start, endDate = p.end)
+
+/** Moves a task to another due time (null takes its dates away). A range keeps its length. */
+fun TaskEntity.movedTo(due: Long?): TaskEntity {
+    if (due == null) return withDates(DatePatch(null, null, null))
+    if (due == dueDate) return this
+    val s = scheduleOf(this)
+    val end = s?.end ?: return copy(dueDate = due)
+    val at = due.toLocalDateTime()
+    val newEnd = when {
+        isAllDay(due) -> at.plusDays(ChronoUnit.DAYS.between(s.start.toLocalDate(), end.toLocalDate()))
+        s.allDay -> null
+        else -> at.plus(Duration.between(s.start, end))
+    }
+    return withDates(schedulePatch(at, isAllDay(due), newEnd))
+}
+
+/** Moves a task to another day, keeping its time. */
+fun TaskEntity.movedToDay(day: LocalDate): TaskEntity {
+    val s = scheduleOf(this)
+    return movedTo(if (s == null || s.allDay) allDayMillis(day) else day.atTime(s.start.toLocalTime()).toMillis())
+}
 
 /** First and last day (inclusive) a bar covers. */
 data class Span(val start: LocalDate, val end: LocalDate)

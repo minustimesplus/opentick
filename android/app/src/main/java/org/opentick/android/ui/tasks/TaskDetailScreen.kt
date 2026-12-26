@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Sell
@@ -88,7 +89,6 @@ import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.priorityColor
-import org.opentick.android.util.formatDue
 import org.opentick.android.data.encodeReminders
 import org.opentick.android.data.parseReminders
 import org.opentick.android.ui.components.DateDetail
@@ -347,6 +347,8 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 )
             }
             SubtaskSection(vm, t, data)
+            FocusedChip(vm, t)
+            AgentPanel(vm, t)
             Spacer(Modifier.size(24.dp))
             Text(
                 when {
@@ -382,7 +384,7 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
 
     if (showDate) {
         DueDateSheet(
-            t.dueDate, { d -> vm.update(taskId) { it.copy(dueDate = d) }; showDate = false }, { showDate = false },
+            t.dueDate, { d -> vm.update(taskId) { it.movedTo(d) }; showDate = false }, { showDate = false },
             detail = DateDetail(
                 reminders, t.repeatSpec(),
                 reminderRelativeTo = org.opentick.android.util.reminderRelation(t),
@@ -392,7 +394,7 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
             ) { due, rem, rep ->
                 vm.update(taskId) {
                     val r = rep ?: RepeatFields(it.repeatRule, it.repeatAfter, it.repeatMode)
-                    it.copy(dueDate = due, reminders = encodeReminders(rem), repeatRule = r.rule, repeatAfter = r.after, repeatMode = r.mode)
+                    it.movedTo(due).copy(reminders = encodeReminders(rem), repeatRule = r.rule, repeatAfter = r.after, repeatMode = r.mode)
                 }
                 showDate = false
             },

@@ -4,6 +4,11 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -45,14 +50,15 @@ import org.opentick.android.data.joinIds
 import org.opentick.android.util.QuickAddParser
 import org.opentick.android.util.splitEmoji
 import org.opentick.android.util.typedDates
-import org.opentick.android.util.allDayMillis
-import org.opentick.android.util.atTimeMillis
 import org.opentick.android.util.today
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import org.opentick.android.ai.AiStore
+import org.opentick.android.ai.Plan
 import org.opentick.android.data.Api
 import org.opentick.android.data.Prefs
+import org.opentick.android.ui.Data
+import org.opentick.android.ui.ListSheet
 import org.opentick.android.ui.habits.HabitsStore.Companion.errorText
 
 /** Which list the Tasks tab shows. */
@@ -76,8 +82,17 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 /** A snackbar with an action button, e.g. Undo. */
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
+/** A sheet or question about a list or saved filter, opened from the drawer or the list itself. */
+sealed interface ListSheet {
+    data class Edit(val list: ProjectEntity?) : ListSheet
+    data class Share(val list: ProjectEntity) : ListSheet
+    data class Delete(val list: ProjectEntity) : ListSheet
+    data class EditFilter(val filter: org.opentick.android.data.SavedFilter?) : ListSheet
+    data class DeleteFilter(val filter: org.opentick.android.data.SavedFilter) : ListSheet
+}
+
 /** Full screen pages on top of the tabs. */
-enum class Page { CHAT, PLAN, FOCUS, COUNTDOWNS, STATISTICS, AI_SETTINGS, SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { CHAT, PLAN, FOCUS, COUNTDOWNS, STATISTICS, AI_SETTINGS, SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, COLLABORATE, ABOUT, SEARCH, TRASH, ALERTS, SUMMARY, ARCHIVED }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -110,6 +125,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
     /** Countdowns, birthdays and anniversaries (online only). */
     val countdowns = org.opentick.android.ui.countdown.CountdownStore(ot.api, prefs, viewModelScope)
+    /** Invitations and notifications (online only). */
+    val sharing = org.opentick.android.ui.share.SharingStore(ot.api, repo, prefs)
+    /** Folders, archived lists, list agents and saved filters (online only). */
+    val lists = org.opentick.android.ui.tasks.ListStore(ot.api, repo, prefs)
+    val listSheet = MutableStateFlow<ListSheet?>(null)
+
+    /** Tasks picked for a batch edit; null while not selecting. */
+    val picked = MutableStateFlow<Set<Long>?>(null)
+    /** Whether the list on screen can select several tasks. */
+    val canPick = MutableStateFlow(false)
+    fun togglePicked(id: Long) { picked.value = picked.value?.let { if (id in it) it - id else it + id } }
+
     val focus = ot.focus
     /** A task to focus on while another session runs: the user is asked first. */
     val focusSwitch = MutableStateFlow<Long?>(null)
@@ -393,6 +420,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "all" -> (counts[SmartList.ALL] ?: 0) > 0
             "assigned" -> (counts[SmartList.ASSIGNED] ?: 0) > 0
             "tags" -> d.labels.isNotEmpty()
+            "filters" -> extras.savedFilters.value.isNotEmpty()
             "completed" -> d.tasks.any { it.done && !it.wontDo }
             "wontDo" -> d.tasks.any { it.done && it.wontDo }
             "trash" -> trashFull
@@ -574,16 +602,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.updateTask(taskId) { it.copy(labelIds = joinIds(ids)) }
     }
 
-    fun createProject(title: String, color: String) = viewModelScope.launch {
-        val id = repo.createProject(title, color)
-        selection.value = ListSel.Project(id)
-    }
-
-    fun updateProject(id: Long, title: String, color: String) = viewModelScope.launch { repo.updateProject(id, title, color) }
-
     fun deleteProject(id: Long) = viewModelScope.launch {
         repo.deleteProject(id)
-        selection.value = ListSel.Smart(SmartList.INBOX)
+        leave(ListSel.Project(id))
+    }
+
+    /** Shows Today when the list on screen is gone. */
+    private fun leave(sel: ListSel) {
+        if (selection.value == sel) selection.value = ListSel.Smart(SmartList.TODAY)
+    }
+
+    fun archive(list: ProjectEntity) = attempt {
+        val sid = list.serverId ?: throw java.io.IOException("offline")
+        lists.setArchived(sid, true)
+        leave(ListSel.Project(list.id))
+        snack.value = Snack("Archived \"${splitEmoji(list.title).second}\"", "Undo") { attempt { lists.setArchived(sid, false) } }
+    }
+
+    fun deleteFilter(projectId: Long) = attempt {
+        lists.deleteFilter(projectId)
+        leave(ListSel.Filter(projectId))
+    }
+
+    /** Shows a list the user just joined. */
+    fun joined(id: Long?, name: String) {
+        pages.clear()
+        openTaskId.value = null
+        if (id != null) selection.value = ListSel.Project(id)
+        message.value = "You joined \"$name\""
+    }
+
+    // ─── Batch edits ───────────────────────────────────────────────────
+
+    fun tagAll(ids: List<Long>, titles: List<String>) = viewModelScope.launch {
+        val labels = titles.map { repo.ensureLabel(it) }
+        for (id in ids) repo.updateTask(id) { it.copy(labelIds = joinIds((it.labelIdList + labels).distinct())) }
+    }
+
+    fun completeAll(tasks: List<TaskEntity>) = viewModelScope.launch { for (t in tasks) repo.setDone(t.id, true) }
+
+    fun deleteAll(tasks: List<TaskEntity>) = viewModelScope.launch {
+        for (t in tasks) repo.deleteTask(t.id)
+        snack.value = Snack("Deleted ${tasksText(tasks.size)}", "Undo") { viewModelScope.launch { for (t in tasks) repo.restoreTask(t) } }
+    }
+
+    /** Asks the server about invitations, notifications, archived lists and list agents. */
+    fun refreshLists() = viewModelScope.launch {
+        lists.refresh(agentsAvailable())
+        sharing.refresh()
     }
 
     fun createLabel(title: String) = viewModelScope.launch { repo.ensureLabel(title.removePrefix("#")) }
@@ -643,6 +709,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         auth.signOut()
         ai.signedOut()
         countdowns.clear()
+        sharing.clear()
+        lists.clear()
+        picked.value = null
         focus.clear()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)

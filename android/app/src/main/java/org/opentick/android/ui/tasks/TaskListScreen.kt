@@ -1,5 +1,6 @@
 package org.opentick.android.ui.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,13 +26,16 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +50,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,7 +58,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.opentick.android.data.AccountMode
 import org.opentick.android.data.ListLayout
 import org.opentick.android.data.ListSort
 import org.opentick.android.data.SyncState
@@ -72,13 +77,13 @@ import org.opentick.android.data.TaskEntity
 import org.opentick.android.ui.Data
 import org.opentick.android.ui.GroupMode
 import org.opentick.android.ui.ListSel
+import org.opentick.android.ui.ListSheet
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Tab
-import org.opentick.android.ui.SmartList
+import org.opentick.android.ui.calendar.Timeline
 import org.opentick.android.ui.components.OtFab
 import org.opentick.android.ui.components.PageHeader
 import org.opentick.android.ui.components.QuickAddSheet
-import org.opentick.android.ui.components.TaskRow
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.Overdue
@@ -109,6 +114,7 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     var sortMenu by remember { mutableStateOf(false) }
     var addingSection by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
+    val picked by vm.picked.collectAsState()
     val scope = rememberCoroutineScope()
     val p = LocalExtra.current
 
@@ -127,6 +133,14 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     LaunchedEffect(sel, sync is SyncState.Idle) { (sel as? ListSel.Filter)?.let { vm.extras.loadFilter(it.id) } }
     // Long press and drag reorders a list's tasks, like on the web (not in folders: their tasks live in several lists).
     val reorderProject = listProject?.takeIf { layout == ListLayout.LIST && !isCompletedList && !data.children.containsKey(it) }
+
+    // Several tasks can be picked in the plain list only.
+    DisposableEffect(layout) {
+        vm.canPick.value = layout == ListLayout.LIST
+        onDispose { vm.canPick.value = false }
+    }
+    LaunchedEffect(sel, layout) { vm.picked.value = null }
+    BackHandler(picked != null) { vm.picked.value = null }
 
     fun delete(t: TaskEntity) {
         vm.delete(t)
@@ -180,6 +194,18 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                                     onClick = { vm.setListGroup(sel, m); menu = false },
                                 )
                             }
+                            if (layout == ListLayout.LIST) DropdownMenuItem(
+                                text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                                onClick = { vm.picked.value = emptySet(); menu = false },
+                            )
+                            val online = vm.prefs.mode.collectAsState().value == AccountMode.SERVER
+                            (sel as? ListSel.Project)?.let { data.projectMap[it.id] }?.takeIf { !it.isInbox }?.let { l ->
+                                DropdownMenuItem(text = { Text("Edit List") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { vm.listSheet.value = ListSheet.Edit(l); menu = false })
+                                if (online) DropdownMenuItem(text = { Text("Share List") }, leadingIcon = { Icon(Icons.Outlined.PersonAdd, null) }, onClick = { vm.listSheet.value = ListSheet.Share(l); menu = false })
+                            }
+                            (sel as? ListSel.Filter)?.let { f -> vm.extras.savedFilters.collectAsState().value.firstOrNull { it.projectId == f.id } }?.let { f ->
+                                DropdownMenuItem(text = { Text("Edit Filter") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { vm.listSheet.value = ListSheet.EditFilter(f); menu = false })
+                            }
                             DropdownMenuItem(text = { Text("Sync") }, leadingIcon = { Icon(Icons.Outlined.Sync, null) }, onClick = { vm.sync(); menu = false })
                         }
                     }
@@ -212,7 +238,7 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                     }
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 110.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (picked == null) 110.dp else 290.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         for (g in cards) taskCard(g, collapsed, vm, data, sel, ::delete, drop = drop)
@@ -223,7 +249,9 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                 }
             }
         }
-        if (!isCompletedList) OtFab({ adding = true }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
+        val ids = picked
+        if (ids != null) BatchBar(vm, data, ids, all.filter { !it.done || showCompleted || isCompletedList }, Modifier.align(Alignment.BottomCenter))
+        else if (!isCompletedList) OtFab({ adding = true }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
     }
 
     if (adding) {
