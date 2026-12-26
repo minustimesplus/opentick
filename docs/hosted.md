@@ -29,6 +29,7 @@ Clerk updates it here on the next sign in.
 |---|---|
 | `VIKUNJA_SERVICE_PUBLICURL` | `https://<app>.herokuapp.com/` or your domain |
 | `VIKUNJA_SERVICE_SECRET` | A long random string. Without it every restart signs everyone out. |
+| `VIKUNJA_SERVICE_IPEXTRACTIONMETHOD` | `xff`. Heroku's router passes the visitor's address in `X-Forwarded-For`. Without it everyone shares the router's address, and with it the rate limit for signing in. |
 | `VIKUNJA_DATABASE_TYPE` | `postgres` |
 | `VIKUNJA_DATABASE_HOST` | Neon host, e.g. `ep-cool-name-123456.us-east-1.aws.neon.tech` |
 | `VIKUNJA_DATABASE_USER` | Neon role |

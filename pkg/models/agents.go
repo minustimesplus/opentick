@@ -624,6 +624,20 @@ var FireClaudeRoutine = func(ctx context.Context, fireURL, token, text string) (
 	return fired.SessionURL, nil
 }
 
+// agentUserCanWrite reports whether the user whose agent works on the list still
+// has the access choosing it needed. The agent reports to that user, so without
+// this they would keep receiving the tasks of a list they were removed from.
+func agentUserCanWrite(s *xorm.Session, settings *ProjectAgentSettings) (bool, error) {
+	u, err := user.GetUserByID(s, settings.AgentUserID)
+	if err != nil {
+		if user.IsErrUserDoesNotExist(err) || user.IsErrUserStatusError(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return (&Project{ID: settings.ProjectID}).CanWrite(s, u)
+}
+
 // DispatchTasksToListAgent hands every new task in an agent list to that list's agent.
 type DispatchTasksToListAgent struct{}
 
@@ -650,6 +664,13 @@ func (*DispatchTasksToListAgent) Handle(msg *message.Message) (err error) {
 		return err
 	}
 	if !validAgent(settings.Agent) || settings.AgentUserID == 0 {
+		return nil
+	}
+	can, err := agentUserCanWrite(s, settings)
+	if err != nil {
+		return err
+	}
+	if !can {
 		return nil
 	}
 	cfg, err := getAgentConfig(s, settings.AgentUserID)

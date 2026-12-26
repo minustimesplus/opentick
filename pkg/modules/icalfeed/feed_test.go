@@ -266,6 +266,42 @@ RRULE:FREQ=MINUTELY`), octFrom, octTo, berlin)
 		assert.Len(t, events, maxOccurrencesPerEvent)
 	})
 
+	// The library loops forever, panics or runs out of memory on these.
+	for name, rule := range map[string]string{
+		"hour never reached":      "FREQ=HOURLY;INTERVAL=24;BYHOUR=5",
+		"minute never reached":    "FREQ=MINUTELY;INTERVAL=60;BYMINUTE=30",
+		"second never reached":    "FREQ=SECONDLY;INTERVAL=60;BYSECOND=30",
+		"date never reached":      "FREQ=SECONDLY;BYHOUR=1;BYMONTH=2;BYMONTHDAY=30",
+		"huge interval":           "FREQ=MONTHLY;INTERVAL=9223372036854775807",
+		"negative interval":       "FREQ=MONTHLY;INTERVAL=-1",
+		"too many times in a day": "FREQ=DAILY;BYHOUR=" + strings.Repeat("1,", 100) + "1;BYMINUTE=" + strings.Repeat("1,", 100) + "1;BYSECOND=" + strings.Repeat("1,", 100) + "1",
+		"overlong rule":           "FREQ=DAILY;BYMONTHDAY=" + strings.Repeat("1,", 1000) + "1",
+	} {
+		t.Run("hostile rrule falls back to the first occurrence: "+name, func(t *testing.T) {
+			events := expand(t, calendar("UID:hostile\nDTSTART:20261005T000000Z\nRRULE:"+rule), octFrom, octTo, berlin)
+			require.Len(t, events, 1)
+		})
+	}
+
+	t.Run("hourly rule limited to some hours", func(t *testing.T) {
+		events := expand(t, calendar(`UID:office
+DTSTART:20261005T080000Z
+RRULE:FREQ=HOURLY;BYHOUR=8,9;COUNT=4`), octFrom, octTo, berlin)
+		require.Len(t, events, 4)
+	})
+
+	t.Run("gives up on recurring events once the time is used up", func(t *testing.T) {
+		before := expandBudget
+		expandBudget = -time.Second
+		defer func() { expandBudget = before }()
+		events := expand(t, calendar(`UID:daily
+DTSTART:20261005T080000Z
+RRULE:FREQ=DAILY`, `UID:single
+DTSTART:20261006T080000Z`), octFrom, octTo, berlin)
+		require.Len(t, events, 1)
+		assert.Equal(t, "single", events[0].UID)
+	})
+
 	t.Run("sorted by start", func(t *testing.T) {
 		events := expand(t, calendar(`UID:b
 DTSTART:20261020T090000Z`, `UID:a

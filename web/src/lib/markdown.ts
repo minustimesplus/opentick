@@ -22,25 +22,28 @@ function image(alt: string, url: string): string {
 }
 
 function inline(src: string): string {
-	const codes: string[] = []
+	// Finished HTML is swapped for a placeholder, so that later replacements
+	// never match inside a tag and turn its attributes into markup.
+	const stashed: string[] = []
 	const stash = (html: string) => {
-		codes.push(html)
-		return `\u0000${codes.length - 1}\u0000`
+		stashed.push(html)
+		return `\u0000${stashed.length - 1}\u0000`
 	}
-	let s = esc(src)
+	const link = (href: string, html: string) =>
+		stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">`) + html + stash('</a>')
+	const s = esc(src.replace(/\u0000/g, ''))
 		.replace(/`([^`]+)`/g, (_, c) => stash(`<code>${c}</code>`))
-		.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, url) => stash(image(alt, url)))
-	s = s
-		.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => {
+		.replace(/!\[([^\]\u0000]*)\]\(([^)\s\u0000]+)\)/g, (_, alt, url) => stash(image(alt, url)))
+		.replace(/\[([^\]]+)\]\(([^)\s\u0000]+)\)/g, (_, text, url) => {
 			const href = safeUrl(url.replace(/&amp;/g, '&'))
-			return href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text
+			return href ? link(esc(href), text) : text
 		})
-		.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
+		.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+)/g, (_, before, url) => before + link(url, stash(url)))
 		.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)
 		.replace(/(^|[^*])\*([^*\s][^*]*)\*(?!\*)/g, '$1<em>$2</em>')
 		.replace(/(^|[^\w_])_([^_\s][^_]*)_(?!\w)/g, '$1<em>$2</em>')
 		.replace(/~~([^~]+)~~/g, '<del>$1</del>')
-	return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[+i]!)
+	return s.replace(/\u0000(\d+)\u0000/g, (_, i) => stashed[+i]!)
 }
 
 const TASK_RE = /^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/
