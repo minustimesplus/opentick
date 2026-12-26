@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, nextTick, reactive, ref, watch} from 'vue'
 import {
+	BellPlus,
 	Briefcase,
 	GraduationCap,
 	Lock,
@@ -15,12 +16,17 @@ import {
 } from 'lucide-vue-next'
 import ContactAvatar from './ContactAvatar.vue'
 import ContactPhotoViewer from './ContactPhotoViewer.vue'
+import ContactTasks from './ContactTasks.vue'
+import GroupDialog from './GroupDialog.vue'
+import KeepInTouch from './KeepInTouch.vue'
 import Popover from '@/components/Popover.vue'
 import type {Contact, ContactEducation, ContactExperience, ContactField, ContactNote} from '@/api/types'
+import {useData} from '@/stores/data'
 import {usePeople, type EducationInput, type ExperienceInput} from '@/stores/people'
-import {contactSubtitle, nameColor, truncateText} from '@/lib/people'
+import {contactSubtitle, nameColor, nextBirthday, truncateText} from '@/lib/people'
+import {SOURCE_LABELS} from '@/lib/peopleLabels'
 import {prefs} from '@/lib/prefs'
-import {fmtDayMonth, parseDate} from '@/lib/dates'
+import {fmtDayMonth, parseDate, schedulePatch} from '@/lib/dates'
 import {t, type MessageKey} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
 
@@ -34,6 +40,7 @@ const emit = defineEmits<{
 	deleted: []
 	collapse: []
 }>()
+const data = useData()
 const people = usePeople()
 
 const contact = ref<Contact | null>(null)
@@ -151,7 +158,7 @@ async function pickPhoto(e: Event) {
 
 async function removePhoto() {
 	viewingPhoto.value = false
-	if (contact.value) show(await people.setPhoto(contact.value.id, null))
+	if (contact.value) show(await people.removePhoto(contact.value.id))
 }
 
 // ---------- tags and groups ----------
@@ -184,10 +191,28 @@ watch(() => people.revisions[props.contactId], (rev, old) => {
 	if (rev && rev !== old) reload()
 })
 
+/** Takes over the tags and groups the store changed. */
+function showMemberships(id: number) {
+	const row = people.contacts.find(c => c.id === id)
+	if (row && contact.value?.id === id) {
+		contact.value = {
+			...contact.value,
+			tag_ids: row.tag_ids,
+			group_ids: row.group_ids,
+		}
+	}
+}
+
 async function toggleGroup(groupId: number) {
 	const c = contact.value
-	if (!c) return
-	if (await people.setGroup(groupId, [c.id], !c.group_ids.includes(groupId))) await reload()
+	if (c && await people.setGroup(groupId, [c.id], !c.group_ids.includes(groupId))) showMemberships(c.id)
+}
+
+const addingGroup = ref(false)
+
+function startGroup() {
+	groupMenu.value = false
+	addingGroup.value = true
 }
 
 async function startTag() {
@@ -202,12 +227,12 @@ async function addTag() {
 	const c = contact.value
 	addingTag.value = false
 	if (!name || !c) return
-	if (await people.setTag(name, [c.id], true)) await reload()
+	if (await people.setTag(name, [c.id], true)) showMemberships(c.id)
 }
 
 async function removeTag(tagId: number) {
 	const c = contact.value
-	if (c && await people.setTag(tagId, [c.id], false)) await reload()
+	if (c && await people.setTag(tagId, [c.id], false)) showMemberships(c.id)
 }
 
 // ---------- experience, education ----------
@@ -279,17 +304,21 @@ function years(a: string, b: string, open = '') {
 
 // ---------- notes ----------
 
-const noteDraft = ref('')
+const noteDraft = computed({
+	get: () => people.noteDrafts[props.contactId] ?? '',
+	set: v => { people.noteDrafts[props.contactId] = v },
+})
 const editingNote = ref<ContactNote | null>(null)
 const editNoteDraft = ref('')
 
 async function addNote() {
-	const body = noteDraft.value.trim()
+	const draft = noteDraft.value
+	const body = draft.trim()
 	const c = contact.value
 	if (!body || !c) return
 	const saved = await people.saveNote(c.id, body)
 	if (!saved) return
-	noteDraft.value = ''
+	if (people.noteDrafts[c.id] === draft) delete people.noteDrafts[c.id]
 	show(saved)
 }
 
@@ -303,14 +332,14 @@ async function saveNote() {
 	const c = contact.value
 	if (!note || !c) return
 	const body = editNoteDraft.value.trim()
-	const saved = body ? await people.saveNote(c.id, body, note) : await people.removeNote(c.id, note.id)
+	const saved = body ? await people.saveNote(c.id, body, note) : await people.removeNote(c.id, note)
 	if (!saved) return
 	show(saved)
 	if (editingNote.value === note) editingNote.value = null
 }
 
 async function removeNote(n: ContactNote) {
-	if (contact.value) show(await people.removeNote(contact.value.id, n.id))
+	if (contact.value) show(await people.removeNote(contact.value.id, n))
 }
 
 function noteDate(n: ContactNote) {
@@ -320,11 +349,30 @@ function noteDate(n: ContactNote) {
 
 // ---------- contact ----------
 
-const SOURCES: Record<string, MessageKey> = {
-	manual: 'contactSourceManual',
-	csv: 'contactSourceCsv',
-	linkedin: 'contactSourceLinkedin',
-	brightdata: 'contactSourceBrightdata',
+// Reminders belong to tasks, so a birthday to be reminded of becomes a yearly one.
+const birthdayTitle = computed(() => t('birthdayTask', {name: contact.value?.name ?? ''}))
+const birthdayRemindable = computed(() => !!contact.value
+	&& nextBirthday(contact.value.birthday) !== null
+	&& !contact.value.task_ids.some(id => data.tasks.get(id)?.title === birthdayTitle.value))
+const addingBirthday = ref(false)
+
+async function remindOfBirthday() {
+	const c = contact.value
+	const next = c && nextBirthday(c.birthday)
+	if (!next || addingBirthday.value) return
+	addingBirthday.value = true
+	try {
+		const task = await data.createTask({
+			title: birthdayTitle.value,
+			...schedulePatch(next.date, true),
+			repeat_rule: 'FREQ=YEARLY',
+		})
+		if (!task) return
+		show(await people.linkTask(c.id, task.id))
+		toast(t('birthdayRemindAdded', {date: fmtDayMonth(next.date)}))
+	} finally {
+		addingBirthday.value = false
+	}
 }
 
 async function remove() {
@@ -341,6 +389,11 @@ watch(() => props.contactId, async id => {
 	editing.value = null
 	viewingPhoto.value = false
 	entry.value = null
+	editingNote.value = null
+	addingTag.value = false
+	tagDraft.value = ''
+	groupMenu.value = false
+	addingGroup.value = false
 	expanded.value = new Set()
 	loading.value = true
 	const c = await people.read(id)
@@ -508,9 +561,23 @@ function onScroll() {
 								target="_blank"
 								rel="noopener noreferrer"
 							>↗</a>
+							<button
+								v-if="f.key === 'birthday' && birthdayRemindable"
+								class="open"
+								:title="t('birthdayRemind')"
+								:aria-label="t('birthdayRemind')"
+								:aria-disabled="addingBirthday"
+								@click="remindOfBirthday"
+							>
+								<BellPlus :size="15" />
+							</button>
 						</div>
 					</div>
 				</section>
+
+				<KeepInTouch class="block" :contact="contact" @change="show" />
+
+				<ContactTasks class="block" :contact="contact" @change="show" />
 
 				<section class="block">
 					<h4>
@@ -640,12 +707,11 @@ function onScroll() {
 					</div>
 				</section>
 
-				<div class="source">{{ t('contactSource', {source: t(SOURCES[contact.source] ?? 'contactSourceManual')}) }}</div>
+				<div class="source">{{ t('contactSource', {source: t(SOURCE_LABELS[contact.source] ?? 'contactSourceManual')}) }}</div>
 			</div>
 
 			<Popover v-if="groupMenu" :anchor="groupAnchor" @close="groupMenu = false">
 				<div class="menu group-menu">
-					<div v-if="!people.groups.length" class="menu-label">{{ t('newGroup') }}…</div>
 					<button
 						v-for="g in people.groups"
 						:key="g.id"
@@ -657,8 +723,11 @@ function onScroll() {
 						{{ g.name }}
 						<span v-if="contact.group_ids.includes(g.id)" class="menu-chevron">✓</span>
 					</button>
+					<div v-if="people.groups.length" class="menu-sep" />
+					<button class="menu-item accent" @click="startGroup"><Plus :size="15" /> {{ t('newGroup') }}</button>
 				</div>
 			</Popover>
+			<GroupDialog v-if="addingGroup" @close="addingGroup = false" @saved="toggleGroup($event.id)" />
 		</template>
 	</aside>
 </template>

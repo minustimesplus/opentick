@@ -15,16 +15,24 @@ import type {
 	ContactTag,
 } from '@/api/types'
 import {useData} from '@/stores/data'
-import {indexContacts, type ContactSort} from '@/lib/people'
+import {indexContacts, noFacets, overdueContacts, possibleDuplicates, type ContactFacets, type ContactSort} from '@/lib/people'
+import {prefs} from '@/lib/prefs'
 import {toast} from '@/lib/toast'
 import {t} from '@/lib/i18n'
 import {readLinkedinProfile, type LinkedinReadResult} from '@/lib/linkedin'
 
 const MERGE = 'application/merge-patch+json'
+const UNDO_MS = 8000
 
 export type ExperienceInput = Pick<ContactExperience, 'company' | 'title' | 'location' | 'start_date' | 'end_date' | 'description'>
 export type EducationInput = Pick<ContactEducation, 'school' | 'degree' | 'field_of_study' | 'start_year' | 'end_year'>
 export type NewContactInput = Partial<Record<ContactField, string>>
+
+export type ContactPatch = Partial<Record<ContactField, string>> & {
+	locked_fields?: string[]
+	last_contacted?: string
+	keep_in_touch_days?: number
+}
 
 export interface GroupInput {
 	name: string
@@ -68,6 +76,8 @@ export const usePeople = defineStore('people', () => {
 	const tags = ref<ContactTag[]>([])
 	const loaded = ref(false)
 	const loading = ref(false)
+	/** Why the contacts could not be loaded, until they are. */
+	const loadError = ref('')
 	/** Bumped per contact when its photo changes, so cached images are refetched. */
 	const photoVersions = ref<Record<number, number>>({})
 	/** Bumped per contact when it changed behind an open detail pane (a LinkedIn refresh). */
@@ -78,7 +88,13 @@ export const usePeople = defineStore('people', () => {
 	// What the People view showed, kept here so leaving for another view and
 	// coming back via the rail restores it.
 	const query = ref('')
-	const sort = ref<ContactSort>('name')
+	const facets = ref<ContactFacets>(noFacets())
+	const sort = computed<ContactSort>({
+		get: () => prefs.peopleSort,
+		set: v => { prefs.peopleSort = v },
+	})
+	/** Notes being written, per contact, so they neither get lost nor end up on somebody else. */
+	const noteDrafts = ref<Record<number, string>>({})
 	const selected = ref<Set<number>>(new Set())
 	const listScroll = ref({list: '', top: 0})
 	const detailScroll = ref({id: 0, top: 0})
@@ -94,13 +110,19 @@ export const usePeople = defineStore('people', () => {
 	const groupNames = computed(() => new Map(groups.value.map(g => [g.id, g.name])))
 	const indexed = computed(() => indexContacts(contacts.value, tagNames.value, groupNames.value))
 
+	const overdue = computed(() => overdueContacts(contacts.value))
+	const duplicates = computed(() => possibleDuplicates(contacts.value, prefs.peopleNotDuplicates))
+
 	watch(() => data.authed, authed => {
 		if (!authed) {
 			contacts.value = []
 			groups.value = []
 			tags.value = []
 			loaded.value = false
+			loadError.value = ''
 			query.value = ''
+			facets.value = noFacets()
+			noteDrafts.value = {}
 			selected.value = new Set()
 			listScroll.value = {list: '', top: 0}
 			detailScroll.value = {id: 0, top: 0}
@@ -109,7 +131,8 @@ export const usePeople = defineStore('people', () => {
 		}
 	})
 
-	async function load() {
+	/** With quiet, a failure shows only where the contacts would have been. */
+	async function load(quiet = false) {
 		loading.value = true
 		try {
 			const overview = await api<ContactOverview>('GET', '/contacts/overview')
@@ -117,11 +140,48 @@ export const usePeople = defineStore('people', () => {
 			groups.value = overview.groups ?? []
 			tags.value = overview.tags ?? []
 			loaded.value = true
+			loadError.value = ''
 		} catch (e) {
-			toast(message(e))
+			loadError.value = message(e)
+			if (!quiet) toast(message(e))
 		} finally {
 			loading.value = false
 		}
+	}
+
+	/** Loads the contacts for a view that only shows some of them, once and without complaining. */
+	async function ensureLoaded() {
+		if (!loaded.value && !loading.value && !data.local) await load(true)
+	}
+
+	/** Member counts follow from the rows, which hold every contact. */
+	function recount() {
+		const members = new Map<number, number>()
+		const tagged = new Map<number, number>()
+		for (const c of contacts.value) {
+			for (const id of c.group_ids) members.set(id, (members.get(id) ?? 0) + 1)
+			for (const id of c.tag_ids) tagged.set(id, (tagged.get(id) ?? 0) + 1)
+		}
+		groups.value = groups.value.map(g => ({...g, members: members.get(g.id) ?? 0}))
+		tags.value = tags.value.map(x => ({...x, contacts: tagged.get(x.id) ?? 0}))
+	}
+
+	/** Adds an id to, or takes it from, the groups or tags of some rows. */
+	function changeRows(key: 'group_ids' | 'tag_ids', id: number, on: boolean, ids?: number[]) {
+		const targets = ids && new Set(ids)
+		contacts.value = contacts.value.map(c => {
+			if ((targets && !targets.has(c.id)) || c[key].includes(id) === on) return c
+			return {...c, [key]: on ? [...c[key], id] : c[key].filter(x => x !== id)}
+		})
+		recount()
+	}
+
+	function byName<T extends {name: string}>(list: T[]): T[] {
+		return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}))
+	}
+
+	function bump(versions: typeof revisions, id: number) {
+		versions.value = {...versions.value, [id]: (versions.value[id] ?? 0) + 1}
 	}
 
 	async function read(id: number): Promise<Contact | null> {
@@ -150,6 +210,9 @@ export const usePeople = defineStore('people', () => {
 			has_photo: c.has_photo,
 			tag_ids: c.tag_ids ?? [],
 			group_ids: c.group_ids ?? [],
+			task_ids: c.task_ids ?? [],
+			last_contacted: c.last_contacted,
+			keep_in_touch_days: c.keep_in_touch_days,
 			schools: [...new Set((c.educations ?? []).map(e => e.school).filter(Boolean))],
 			notes_count: c.notes?.length ?? 0,
 			has_experience: !!c.experiences?.length,
@@ -158,6 +221,7 @@ export const usePeople = defineStore('people', () => {
 				c.about,
 				...(c.educations ?? []).flatMap(e => [e.degree, e.field_of_study]),
 				...(c.experiences ?? []).flatMap(e => [e.company, e.title]),
+				...(c.notes ?? []).map(n => n.body),
 			].filter(Boolean).join(' '),
 			created: c.created,
 			updated: c.updated,
@@ -165,6 +229,7 @@ export const usePeople = defineStore('people', () => {
 		const i = contacts.value.findIndex(x => x.id === c.id)
 		if (i >= 0) contacts.value.splice(i, 1, row)
 		else contacts.value.push(row)
+		recount()
 	}
 
 	/** Throws the ApiError, so the dialog can offer to add a duplicate anyway (409). */
@@ -177,7 +242,7 @@ export const usePeople = defineStore('people', () => {
 		return c
 	}
 
-	async function update(id: number, patch: Partial<Record<ContactField, string>> & {locked_fields?: string[]}): Promise<Contact | null> {
+	async function update(id: number, patch: ContactPatch): Promise<Contact | null> {
 		try {
 			const c = await api<Contact>('PATCH', `/contacts/${id}`, {body: patch, contentType: MERGE})
 			applyToRow(c)
@@ -194,8 +259,7 @@ export const usePeople = defineStore('people', () => {
 			else await api('POST', '/contacts/bulk/delete', {body: {contact_ids: ids}})
 			const gone = new Set(ids)
 			contacts.value = contacts.value.filter(c => !gone.has(c.id))
-			// Member counts changed.
-			load()
+			recount()
 			return true
 		} catch (e) {
 			toast(message(e))
@@ -208,7 +272,16 @@ export const usePeople = defineStore('people', () => {
 			const res = await api<ContactMembershipResult>('POST', `/contacts/bulk/${on ? 'add-to-group' : 'remove-from-group'}`, {
 				body: {group: String(group), contact_ids: ids, create: createGroup || undefined},
 			})
-			await load()
+			if (!groups.value.some(g => g.id === res.target.id)) {
+				groups.value = byName([...groups.value, {
+					id: res.target.id,
+					name: res.target.name,
+					hex_color: '',
+					description: '',
+					members: 0,
+				}])
+			}
+			changeRows('group_ids', res.target.id, on, ids)
 			return res
 		} catch (e) {
 			toast(message(e))
@@ -221,7 +294,15 @@ export const usePeople = defineStore('people', () => {
 			const res = await api<ContactMembershipResult>('POST', `/contacts/bulk/${on ? 'tag' : 'untag'}`, {
 				body: {tag: String(tag), contact_ids: ids},
 			})
-			await load()
+			if (!tags.value.some(x => x.id === res.target.id)) {
+				tags.value = byName([...tags.value, {
+					id: res.target.id,
+					name: res.target.name,
+					hex_color: '',
+					contacts: 0,
+				}])
+			}
+			changeRows('tag_ids', res.target.id, on, ids)
 			return res
 		} catch (e) {
 			toast(message(e))
@@ -234,10 +315,8 @@ export const usePeople = defineStore('people', () => {
 			const g = id
 				? await api<ContactGroup>('PUT', `/contact-groups/${id}`, {body: input})
 				: await api<ContactGroup>('POST', '/contact-groups', {body: input})
-			const i = groups.value.findIndex(x => x.id === g.id)
-			if (i >= 0) groups.value.splice(i, 1, g)
-			else groups.value.push(g)
-			groups.value.sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}))
+			groups.value = byName([...groups.value.filter(x => x.id !== g.id), g])
+			recount()
 			return g
 		} catch (e) {
 			toast(message(e))
@@ -248,7 +327,21 @@ export const usePeople = defineStore('people', () => {
 	async function removeGroup(id: number): Promise<boolean> {
 		try {
 			await api('DELETE', `/contact-groups/${id}`)
-			await load()
+			groups.value = groups.value.filter(g => g.id !== id)
+			changeRows('group_ids', id, false)
+			return true
+		} catch (e) {
+			toast(message(e))
+			return false
+		}
+	}
+
+	/** The tag keeps its color. Fails when another tag has the name. */
+	async function renameTag(id: number, name: string): Promise<boolean> {
+		const tag = tags.value.find(x => x.id === id)
+		try {
+			const saved = await api<ContactTag>('PUT', `/contact-tags/${id}`, {body: {name, hex_color: tag?.hex_color ?? ''}})
+			tags.value = byName(tags.value.map(x => x.id === id ? {...x, name: saved.name} : x))
 			return true
 		} catch (e) {
 			toast(message(e))
@@ -259,7 +352,8 @@ export const usePeople = defineStore('people', () => {
 	async function removeTag(id: number): Promise<boolean> {
 		try {
 			await api('DELETE', `/contact-tags/${id}`)
-			await load()
+			tags.value = tags.value.filter(x => x.id !== id)
+			changeRows('tag_ids', id, false)
 			return true
 		} catch (e) {
 			toast(message(e))
@@ -288,7 +382,25 @@ export const usePeople = defineStore('people', () => {
 	const removeEducation = (id: number, entry: number) => changeEntry(id, 'DELETE', `educations/${entry}`)
 	const saveNote = (id: number, body: string, note?: ContactNote) =>
 		changeEntry(id, note ? 'PUT' : 'POST', note ? `notes/${note.id}` : 'notes', {body})
-	const removeNote = (id: number, entry: number) => changeEntry(id, 'DELETE', `notes/${entry}`)
+
+	/** Puts something back from a toast, which may outlive the pane it was removed in. */
+	async function restore(id: number, run: () => Promise<Contact | null>) {
+		if (await run()) bump(revisions, id)
+	}
+
+	async function removeNote(id: number, note: ContactNote): Promise<Contact | null> {
+		const c = await changeEntry(id, 'DELETE', `notes/${note.id}`)
+		if (c) {
+			toast(t('contactNoteDeleted'), {
+				label: t('undo'),
+				run: () => restore(id, () => changeEntry(id, 'POST', 'notes', {body: note.body, created: note.created})),
+			}, UNDO_MS)
+		}
+		return c
+	}
+
+	const linkTask = (id: number, task: number) => changeEntry(id, 'POST', 'tasks', {task_id: task})
+	const unlinkTask = (id: number, task: number) => changeEntry(id, 'DELETE', `tasks/${task}`)
 
 	async function setPhoto(id: number, file: File | null): Promise<Contact | null> {
 		let body: FormData | undefined
@@ -297,8 +409,38 @@ export const usePeople = defineStore('people', () => {
 			body.append('photo', file)
 		}
 		const c = await changeEntry(id, file ? 'POST' : 'DELETE', 'photo', body)
-		if (c) photoVersions.value = {...photoVersions.value, [id]: (photoVersions.value[id] ?? 0) + 1}
+		if (c) bump(photoVersions, id)
 		return c
+	}
+
+	async function removePhoto(id: number): Promise<Contact | null> {
+		// Kept for the undo, as the server deletes the file.
+		const photo = await api<Blob>('GET', `/contacts/${id}/photo`, {blob: true}).catch(() => null)
+		const c = await setPhoto(id, null)
+		if (c) {
+			toast(t('contactPhotoRemoved'), photo ? {
+				label: t('undo'),
+				run: () => restore(id, () => setPhoto(id, new File([photo], 'photo.jpg', {type: photo.type || 'image/jpeg'}))),
+			} : undefined, UNDO_MS)
+		}
+		return c
+	}
+
+	/** Merges contacts into the one to keep, and returns it. */
+	async function merge(keep: number, others: number[]): Promise<Contact | null> {
+		try {
+			const c = await api<Contact>('POST', `/contacts/${keep}/merge`, {body: {contact_ids: others}})
+			const gone = new Set(others)
+			contacts.value = contacts.value.filter(x => !gone.has(x.id))
+			selected.value = new Set([...selected.value].filter(id => !gone.has(id)))
+			applyToRow(c)
+			bump(photoVersions, keep)
+			bump(revisions, keep)
+			return c
+		} catch (e) {
+			toast(message(e))
+			return null
+		}
 	}
 
 	/**
@@ -320,8 +462,8 @@ export const usePeople = defineStore('people', () => {
 			})
 			const c = await api<Contact>('GET', `/contacts/${res.contact_id || id}`)
 			applyToRow(c)
-			if (res.photo_saved) photoVersions.value = {...photoVersions.value, [c.id]: (photoVersions.value[c.id] ?? 0) + 1}
-			revisions.value = {...revisions.value, [c.id]: (revisions.value[c.id] ?? 0) + 1}
+			if (res.photo_saved) bump(photoVersions, c.id)
+			bump(revisions, c.id)
 			if (!opts.quiet) toast(t('linkedinRefreshed', {name: c.name}))
 			return true
 		} catch (e) {
@@ -334,9 +476,21 @@ export const usePeople = defineStore('people', () => {
 		}
 	}
 
-	async function importLinkedinCsv(csv: string): Promise<ContactImportResult | null> {
+	const importLinkedinCsv = (csv: string) => importFile('linkedin-csv', {csv})
+	const importVcard = (vcard: string) => importFile('vcard', {vcard})
+
+	async function exportVcard(): Promise<Blob | null> {
 		try {
-			const res = await api<ContactImportResult>('POST', '/contacts/import/linkedin-csv', {body: {csv}})
+			return await api<Blob>('GET', '/contacts/export/vcard', {blob: true})
+		} catch (e) {
+			toast(message(e))
+			return null
+		}
+	}
+
+	async function importFile(kind: string, body: Record<string, string>): Promise<ContactImportResult | null> {
+		try {
+			const res = await api<ContactImportResult>('POST', `/contacts/import/${kind}`, {body})
 			await load()
 			return res
 		} catch (e) {
@@ -351,10 +505,15 @@ export const usePeople = defineStore('people', () => {
 		tags,
 		loaded,
 		loading,
+		loadError,
+		overdue,
+		duplicates,
 		photoVersions,
 		revisions,
 		linkedinBusy,
 		query,
+		facets,
+		noteDrafts,
 		sort,
 		selected,
 		listScroll,
@@ -364,6 +523,7 @@ export const usePeople = defineStore('people', () => {
 		tagNames,
 		groupNames,
 		load,
+		ensureLoaded,
 		read,
 		create,
 		update,
@@ -372,7 +532,11 @@ export const usePeople = defineStore('people', () => {
 		setTag,
 		saveGroup,
 		removeGroup,
+		renameTag,
 		removeTag,
+		merge,
+		linkTask,
+		unlinkTask,
 		saveExperience,
 		removeExperience,
 		saveEducation,
@@ -380,7 +544,10 @@ export const usePeople = defineStore('people', () => {
 		saveNote,
 		removeNote,
 		setPhoto,
+		removePhoto,
 		importLinkedinCsv,
+		importVcard,
+		exportVcard,
 		refreshFromLinkedin,
 	}
 })
