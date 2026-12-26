@@ -23,6 +23,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (app.prefs.mode.value != AccountMode.SERVER) return Result.success()
         if (app.repo.sync()) {
             runCatching { app.chatNews.check() }
+            app.focus.flush()
             return Result.success()
         }
         val state = app.repo.syncState.value

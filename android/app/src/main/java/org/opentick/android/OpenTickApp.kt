@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
@@ -19,8 +20,10 @@ import org.opentick.android.data.Api
 import org.opentick.android.data.AppDatabase
 import org.opentick.android.data.Prefs
 import org.opentick.android.data.Repository
+import org.opentick.android.reminders.FocusAlarm
 import org.opentick.android.reminders.Reminders
 import org.opentick.android.sync.SyncWorker
+import org.opentick.android.ui.focus.FocusStore
 import org.opentick.android.update.UpdateWorker
 import org.opentick.android.update.Updater
 import org.opentick.android.widget.HabitsWidgetStore
@@ -35,6 +38,8 @@ class OpenTickApp : Application(), Configuration.Provider {
     lateinit var db: AppDatabase
     lateinit var updater: Updater
     lateinit var chatNews: ChatNews
+    lateinit var focus: FocusStore
+        private set
     val keys by lazy { KeyVault(this) }
     /** What the habit widgets show (habits live on the server). */
     val habitWidgets by lazy { HabitsWidgetStore(this) }
@@ -54,6 +59,7 @@ class OpenTickApp : Application(), Configuration.Provider {
         reminders = Reminders(this, prefs)
         updater = Updater(this, prefs)
         chatNews = ChatNews(this, api, prefs)
+        focus = FocusStore(prefs, api, ::serverTaskId, FocusAlarm(this, prefs), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 
         if (prefs.mode.value == AccountMode.SERVER) SyncWorker.schedulePeriodic(this)
         UpdateWorker.schedulePeriodic(this)
@@ -88,5 +94,13 @@ class OpenTickApp : Application(), Configuration.Provider {
                 UpdateWorker.checkIfDue(this@OpenTickApp, prefs.lastUpdateCheck)
             }
         })
+    }
+
+    /** A task's id on the server: 0 when the task is gone, null when it can't be synced yet. */
+    private suspend fun serverTaskId(id: Long): Long? {
+        val task = repo.getTask(id) ?: return 0
+        if (task.serverId != null) return task.serverId
+        repo.sync()
+        return (repo.getTask(id) ?: return 0).serverId
     }
 }

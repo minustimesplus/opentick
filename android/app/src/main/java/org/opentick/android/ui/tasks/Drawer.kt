@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.AlertDialog
@@ -57,22 +58,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.json.add
 import org.opentick.android.data.AccountMode
 import org.opentick.android.data.ProjectEntity
+import org.opentick.android.data.chat
+import org.opentick.android.data.countdowns
+import org.opentick.android.data.statistics
 import org.opentick.android.ui.ListSel
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Page
@@ -305,6 +314,7 @@ private fun Shortcuts(vm: MainViewModel, open: (Page) -> Unit) {
             add(Triple(Page.CHAT, Icons.Outlined.AutoAwesome, "Chat"))
             add(Triple(Page.PLAN, Icons.Outlined.EventAvailable, "Plan"))
         }
+        add(Triple(Page.FOCUS, Icons.Outlined.Timer, "Focus"))
         if (mode == AccountMode.SERVER) {
             if (views.feature("countdown")) add(Triple(Page.COUNTDOWNS, Icons.Outlined.HourglassBottom, "Countdown"))
             add(Triple(Page.STATISTICS, Icons.Outlined.BarChart, "Statistics"))

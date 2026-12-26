@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.People
@@ -25,18 +26,17 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
-import org.opentick.android.ui.components.AgentSendSheet
-import org.opentick.android.ui.components.TaskActionsSheet
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,28 +44,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import org.opentick.android.data.AccountMode
+import org.opentick.android.data.filter
 import org.opentick.android.ui.ai.ChatScreen
 import org.opentick.android.ui.ai.PlanScreen
 import org.opentick.android.ui.auth.LoginScreen
 import org.opentick.android.ui.calendar.CalendarScreen
+import org.opentick.android.ui.components.AgentSendSheet
 import org.opentick.android.ui.components.CalendarDayIcon
 import org.opentick.android.ui.components.HabitTabIcon
-import org.opentick.android.ui.habits.HabitsScreen
-import org.opentick.android.ui.people.PeopleScreen
 import org.opentick.android.ui.components.MatrixTabIcon
 import org.opentick.android.ui.components.PomoTabIcon
+import org.opentick.android.ui.components.TaskActionsSheet
 import org.opentick.android.ui.components.TaskTabIcon
 import org.opentick.android.ui.countdown.CountdownScreen
+import org.opentick.android.ui.focus.FocusPrompts
 import org.opentick.android.ui.focus.FocusScreen
+import org.opentick.android.ui.habits.HabitsScreen
 import org.opentick.android.ui.matrix.MatrixScreen
+import org.opentick.android.ui.people.PeopleScreen
 import org.opentick.android.ui.search.SearchScreen
 import org.opentick.android.ui.settings.AboutPage
 import org.opentick.android.ui.settings.AccountSettings
@@ -204,6 +211,7 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                 when (page) {
                     Page.CHAT -> ChatScreen(vm, vm::back)
                     Page.PLAN -> PlanScreen(vm)
+                    Page.FOCUS -> FocusScreen(vm, vm::back)
                     Page.COUNTDOWNS -> CountdownScreen(vm, vm::back)
                     Page.STATISTICS -> StatisticsScreen(vm)
                     Page.AI_SETTINGS -> AiSettings(vm)
@@ -229,6 +237,8 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
 
         actionsTask?.let { id -> TaskActionsSheet(vm, id) { vm.actionsTaskId.value = null } }
         agentSend?.let { (id, agent) -> AgentSendSheet(vm, id, agent) { vm.agentSend.value = null } }
+
+        FocusPrompts(vm)
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 70.dp))
 

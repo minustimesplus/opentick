@@ -25,13 +25,16 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Button
@@ -59,14 +62,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.add
 import org.opentick.android.data.AgentConfig
 import org.opentick.android.data.TaskEntity
 import org.opentick.android.ui.MainViewModel
@@ -81,7 +89,6 @@ import org.opentick.android.util.startOfWeek
 import org.opentick.android.util.toLocalDateTime
 import org.opentick.android.util.toMillis
 import org.opentick.android.util.today
-import java.time.LocalDate
 
 val AGENTS = listOf("claude", "instinct")
 fun agentName(agent: String) = if (agent == "claude") "Claude" else "Instinct"
@@ -141,6 +148,10 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
             }
             if (task.done && task.wontDo) ActionRow(Icons.Outlined.Replay, "Reopen") { vm.toggleWontDo(task); onDismiss() }
             else ActionRow(Icons.Outlined.DoNotDisturbOn, "Won't do") { vm.toggleWontDo(task); onDismiss() }
+            if (!task.done) {
+                ActionRow(Icons.Outlined.Timer, "Start a pomo") { vm.startFocus(task.id, "pomo"); onDismiss() }
+                ActionRow(Icons.Outlined.HourglassEmpty, "Start the stopwatch") { vm.startFocus(task.id, "stopwatch"); onDismiss() }
+            }
             ActionRow(Icons.Outlined.PushPin, if (task.pinned) "Unpin" else "Pin") { vm.update(task.id) { it.copy(isFavorite = !it.pinned) }; onDismiss() }
             ActionRow(Icons.Outlined.ContentCopy, "Duplicate") { vm.duplicate(task); onDismiss() }
             if (vm.agentsAvailable()) {

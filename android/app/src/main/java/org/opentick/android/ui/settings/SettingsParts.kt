@@ -66,12 +66,12 @@ internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onCha
 }
 
 @Composable
-internal fun Stepper(title: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
+internal fun Stepper(title: String, value: Int, range: IntRange, step: Int, unit: String = "min", onChange: (Int) -> Unit) {
     val p = LocalExtra.current
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontSize = 16.sp, color = p.text)
         TextButton(onClick = { onChange((value - step).coerceIn(range)) }) { Text("−", fontSize = 18.sp, color = Accent) }
-        Text("$value min", color = p.text)
+        Text(if (unit.isEmpty()) "$value" else "$value $unit", color = p.text)
         TextButton(onClick = { onChange((value + step).coerceIn(range)) }) { Text("+", fontSize = 18.sp, color = Accent) }
     }
 }

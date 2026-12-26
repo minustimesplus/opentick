@@ -2,6 +2,7 @@ package org.opentick.android.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -27,12 +28,14 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragHandle
@@ -41,32 +44,43 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.room.Update
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.add
 import org.opentick.android.BuildConfig
 import org.opentick.android.data.AccountMode
-import org.opentick.android.data.SyncState
 import org.opentick.android.data.SmartLists
+import org.opentick.android.data.SyncState
+import org.opentick.android.data.filter
+import org.opentick.android.reminders.AMBIENT_SOUNDS
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Page
 import org.opentick.android.ui.Tab
@@ -82,14 +96,6 @@ import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.Yellow
 import org.opentick.android.update.UpdateState
 import org.opentick.android.update.Updater
-import android.os.Build
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.outlined.Settings
-import androidx.room.Update
-import java.text.DateFormat
-import java.util.Date
-import kotlin.math.roundToInt
 import org.opentick.android.util.LEAD_OPTIONS
 
 /** Grey page with a back arrow and a title, holding white setting cards. */
@@ -302,13 +308,33 @@ fun NotificationSettings(vm: MainViewModel) {
 
 @Composable
 fun PomoSettings(vm: MainViewModel) {
-    var focus by remember { mutableIntStateOf(vm.prefs.focusMinutes) }
-    var brk by remember { mutableIntStateOf(vm.prefs.breakMinutes) }
+    val f by vm.prefs.focusSettings.collectAsState()
+    val set = vm.prefs::setFocusSettings
     SettingsPage("Pomodoro", vm::back) {
         SettingsCard {
-            Stepper("Pomo duration", focus, 5..120, 5) { focus = it; vm.prefs.focusMinutes = it }
-            Stepper("Break duration", brk, 1..60, 1) { brk = it; vm.prefs.breakMinutes = it }
+            Stepper("Pomo duration", f.pomo, 5..180, 5) { set(f.copy(pomo = it)) }
+            Stepper("Short break", f.shortBreak, 1..60, 1) { set(f.copy(shortBreak = it)) }
+            Stepper("Long break", f.longBreak, 1..60, 1) { set(f.copy(longBreak = it)) }
+            Stepper("Long break after pomos", f.longBreakEvery, 1..12, 1, "") { set(f.copy(longBreakEvery = it)) }
         }
+        SettingsCard {
+            SwitchRow("Start breaks automatically", null, f.autoStartBreak) { set(f.copy(autoStartBreak = it)) }
+            SwitchRow("Start the next pomo automatically", null, f.autoStartPomo) { set(f.copy(autoStartPomo = it)) }
+        }
+        Label("Sound while focusing")
+        SettingsCard {
+            for ((sound, name) in AMBIENT_SOUNDS) RadioRow(name, f.sound == sound) { set(f.copy(sound = sound)) }
+            if (f.sound != "none") Slider(
+                f.soundVolume, { set(f.copy(soundVolume = it)) }, modifier = Modifier.padding(horizontal = 18.dp),
+                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
+            )
+        }
+        Label("Daily goals")
+        SettingsCard {
+            Stepper("Pomos a day", f.goalPomos, 0..50, 1, "") { set(f.copy(goalPomos = it)) }
+            Stepper("Focus time", f.goalMinutes, 0..1440, 15) { set(f.copy(goalMinutes = it)) }
+        }
+        Note("Set a goal to 0 to turn it off.")
     }
 }
 

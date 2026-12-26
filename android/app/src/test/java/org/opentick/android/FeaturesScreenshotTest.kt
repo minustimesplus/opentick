@@ -159,6 +159,28 @@ class FeaturesScreenshotTest {
     }
 
     @Test
+    fun focus() {
+        val now = System.currentTimeMillis()
+        for (d in 0L..12L) for (i in 0..(d % 4)) {
+            val end = now - d * 86_400_000 - i * 3_000_000
+            app.api.createFocusSession(FocusSession(type = if (i == 1L) "stopwatch" else "pomo", startTime = "${java.time.Instant.ofEpochMilli(end - 1_500_000)}", endTime = "${java.time.Instant.ofEpochMilli(end)}", duration = 1500, note = if (d == 1L) "Drafted the intro" else ""))
+        }
+        app {
+            page(Page.FOCUS)
+            until { vm.focus.sessions.value.isNotEmpty() }
+            shot("focus_1_idle")
+            compose.runOnIdle { vm.focus.startForTask(vm.data.value.tasks.first { !it.done }.id, "pomo") }
+            shot("focus_2_running")
+            compose.onNodeWithText("Year grid").performScrollTo()
+            shot("focus_3_stats")
+            compose.onNodeWithText("Focus record").performScrollTo()
+            shot("focus_4_records")
+            page(Page.POMO_SETTINGS)
+            shot("focus_5_settings")
+        }
+    }
+
+    @Test
     fun aiSettings() = app {
         page(Page.AI_SETTINGS)
         waitFor("Hermes")

@@ -313,6 +313,10 @@ fun Api.createFocusSession(s: FocusSession): FocusSession = request(
 )
 
 fun Api.setFocusNote(id: Long, note: String): FocusSession = request("PATCH", "/focus-sessions/$id", buildJsonObject { put("note", note) })
+fun Api.setFocusSpan(id: Long, end: String, duration: Long): FocusSession =
+    request("PATCH", "/focus-sessions/$id", buildJsonObject { put("end_time", end); put("duration", duration) })
+/** The sessions of one task. */
+fun Api.focusSessionsOf(taskId: Long): List<FocusSession> = getAll("/focus-sessions", "task_id=$taskId", maxPages = 10)
 fun Api.deleteFocusSession(id: Long) { send("DELETE", "/focus-sessions/$id", null, false) }
 
 // ─── Saved filters ────────────────────────────────────────────────────

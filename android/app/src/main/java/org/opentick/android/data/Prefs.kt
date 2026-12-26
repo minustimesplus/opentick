@@ -71,13 +71,42 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("reminders", true)
         set(v) = sp.edit().putBoolean("reminders", v).apply()
 
-    var focusMinutes: Int
-        get() = sp.getInt("focus_minutes", 25)
-        set(v) = sp.edit().putInt("focus_minutes", v).apply()
+    /** Minutes, and a long break after every [longBreakEvery] pomos. A goal of 0 is none. */
+    data class FocusSettings(
+        val pomo: Int = 25,
+        val shortBreak: Int = 5,
+        val longBreak: Int = 15,
+        val longBreakEvery: Int = 4,
+        val autoStartBreak: Boolean = true,
+        val autoStartPomo: Boolean = false,
+        val goalPomos: Int = 4,
+        val goalMinutes: Int = 0,
+        /** What plays while focusing (see AmbientSound), or "none". */
+        val sound: String = "none",
+        val soundVolume: Float = 0.5f,
+    )
 
-    var breakMinutes: Int
-        get() = sp.getInt("break_minutes", 5)
-        set(v) = sp.edit().putInt("break_minutes", v).apply()
+    private val _focusSettings = MutableStateFlow(
+        FocusSettings().let { d ->
+            FocusSettings(
+                sp.getInt("focus_minutes", d.pomo), sp.getInt("break_minutes", d.shortBreak), sp.getInt("long_break_minutes", d.longBreak),
+                sp.getInt("long_break_every", d.longBreakEvery), sp.getBoolean("auto_start_break", d.autoStartBreak), sp.getBoolean("auto_start_pomo", d.autoStartPomo),
+                sp.getInt("goal_pomos", d.goalPomos), sp.getInt("goal_minutes", d.goalMinutes), sp.getString("focus_sound", d.sound) ?: d.sound, sp.getFloat("focus_volume", d.soundVolume),
+            )
+        },
+    )
+    val focusSettings: StateFlow<FocusSettings> = _focusSettings
+    fun setFocusSettings(v: FocusSettings) {
+        sp.edit().putInt("focus_minutes", v.pomo).putInt("break_minutes", v.shortBreak).putInt("long_break_minutes", v.longBreak)
+            .putInt("long_break_every", v.longBreakEvery).putBoolean("auto_start_break", v.autoStartBreak).putBoolean("auto_start_pomo", v.autoStartPomo)
+            .putInt("goal_pomos", v.goalPomos).putInt("goal_minutes", v.goalMinutes).putString("focus_sound", v.sound).putFloat("focus_volume", v.soundVolume).apply()
+        _focusSettings.value = v
+    }
+
+    /** The focus timer and its unsaved records, as JSON (FocusStore). */
+    var focusState: String?
+        get() = sp.getString("focus_state", null)
+        set(v) = sp.edit().putString("focus_state", v).apply()
 
     /** The hours "Plan my day" fills, in minutes of the day, and the pause between tasks. */
     data class PlanHours(val start: Int, val end: Int, val gap: Int)

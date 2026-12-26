@@ -75,7 +75,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { CHAT, PLAN, COUNTDOWNS, STATISTICS, AI_SETTINGS, SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { CHAT, PLAN, FOCUS, COUNTDOWNS, STATISTICS, AI_SETTINGS, SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -108,6 +108,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
     /** Countdowns, birthdays and anniversaries (online only). */
     val countdowns = org.opentick.android.ui.countdown.CountdownStore(ot.api, prefs, viewModelScope)
+    val focus = ot.focus
+    /** A task to focus on while another session runs: the user is asked first. */
+    val focusSwitch = MutableStateFlow<Long?>(null)
+
+    fun startFocus(taskId: Long, mode: String) {
+        val running = !focus.state.value.idle
+        if (!focus.startForTask(taskId, mode)) focusSwitch.value = taskId
+        else message.value = if (running) "The task is being focused." else "Focusing on the task"
+    }
 
     val data: StateFlow<Data> = combine(repo.allProjects, repo.allLabels, repo.allTasks) { p, l, t -> Data(p, l, t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Data())
@@ -623,6 +632,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         auth.signOut()
         ai.signedOut()
         countdowns.clear()
+        focus.clear()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)
     }
