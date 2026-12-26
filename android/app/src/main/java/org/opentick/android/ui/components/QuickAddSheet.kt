@@ -57,9 +57,12 @@ import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.priorityColor
 import org.opentick.android.util.QuickAddParser
 import org.opentick.android.util.allDayMillis
-import org.opentick.android.util.atTimeMillis
+import org.opentick.android.util.describeRepeat
 import org.opentick.android.util.formatDueLong
+import org.opentick.android.util.formatSchedule
 import org.opentick.android.util.splitEmoji
+import org.opentick.android.util.toLocalDate
+import org.opentick.android.util.typedDates
 import java.time.LocalDate
 
 data class QuickAddResult(
@@ -101,8 +104,9 @@ fun QuickAddSheet(
     val focus = remember { FocusRequester() }
     val p = LocalExtra.current
 
-    val parsed = remember(text) { if (text.isBlank()) null else QuickAddParser.parse(text) }
-    val effectiveDue = if (datePicked) due else parsed?.date?.let { d -> parsed.time?.let { atTimeMillis(d, it) } ?: allDayMillis(d) } ?: due
+    val parsed = remember(text) { if (text.isBlank()) null else QuickAddParser.parse(text, listNames = projects.map { splitEmoji(it.title).second }) }
+    val typed = parsed?.typedDates(due, datePicked)
+    val effectiveDue = typed?.dates?.due ?: due
     val effectivePrio = if (priority == 0) parsed?.priority ?: 0 else priority
 
     fun submit() {
@@ -144,6 +148,8 @@ fun QuickAddSheet(
             val chips = buildList {
                 (tags + parsed?.labels.orEmpty()).distinct().forEach { add("#$it" to Accent) }
                 parsed?.list?.let { add("~$it" to Accent) }
+                parsed?.assignees?.forEach { add("@$it" to Accent) }
+                parsed?.repeat?.let { add(describeRepeat(it, effectiveDue?.toLocalDate()) to Accent) }
             }
             if (chips.isNotEmpty()) {
                 LazyRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -163,7 +169,7 @@ fun QuickAddSheet(
                     Icon(Icons.Outlined.CalendarToday, "Date", tint = if (effectiveDue != null) Accent else p.textSecondary, modifier = Modifier.size(22.dp))
                     if (effectiveDue != null) {
                         Spacer(Modifier.width(6.dp))
-                        Text(formatDueLong(effectiveDue), fontSize = 14.sp, color = Accent)
+                        Text(typed?.dates?.let { formatSchedule(it.due, it.start, it.end) } ?: formatDueLong(effectiveDue), fontSize = 14.sp, color = Accent)
                     }
                 }
                 Box {

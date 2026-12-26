@@ -43,6 +43,8 @@ import org.opentick.android.ui.tasks.topPosition
 import org.opentick.android.ui.tasks.withDates
 import org.opentick.android.data.joinIds
 import org.opentick.android.util.QuickAddParser
+import org.opentick.android.util.splitEmoji
+import org.opentick.android.util.typedDates
 import org.opentick.android.util.allDayMillis
 import org.opentick.android.util.atTimeMillis
 import org.opentick.android.util.today
@@ -300,20 +302,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            val p = QuickAddParser.parse(text)
-            val parsedDue = p.date?.let { date -> p.time?.let { atTimeMillis(date, it) } ?: allDayMillis(date) }
-            val due = if (datePicked) pickedDue else parsedDue ?: pickedDue
-            val listId = p.list?.let { name -> data.value.projects.firstOrNull { it.title.equals(name, true) || org.opentick.android.util.splitEmoji(it.title).second.equals(name, true) }?.id } ?: projectId
-            repo.createTask(
+            val p = parseTask(text)
+            val typed = p.typedDates(pickedDue, datePicked)
+            val listId = p.list?.let { name -> data.value.projects.firstOrNull { it.title.equals(name, true) || splitEmoji(it.title).second.equals(name, true) }?.id } ?: projectId
+            val id = repo.createTask(
                 title = p.title,
                 projectId = listId,
-                dueDate = due,
+                dueDate = typed.dates.due,
+                startDate = typed.dates.start,
+                endDate = typed.dates.end,
+                repeat = typed.repeat,
                 priority = p.priority?.takeIf { priority == 0 } ?: priority,
                 labelTitles = (labels + p.labels).distinct(),
                 description = description,
             )
+            if (p.assignees.isNotEmpty()) extras.assignNames(id, p.assignees)
         }
     }
+
+    fun parseTask(text: String) = QuickAddParser.parse(text, listNames = data.value.projects.map { splitEmoji(it.title).second })
 
     fun toggleDone(task: TaskEntity) = viewModelScope.launch { repo.setDone(task.id, !task.done) }
 
@@ -487,10 +494,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds a task (quick add syntax) at the top of a section. */
     fun addToBucket(text: String, bucket: Long, column: List<TaskEntity>) = kanbanAction { k, sid ->
-        val p = QuickAddParser.parse(text)
+        val p = parseTask(text)
         if (p.title.isBlank()) return@kanbanAction
-        val due = p.date?.let { date -> p.time?.let { atTimeMillis(date, it) } ?: allDayMillis(date) }
-        val local = repo.createTask(title = p.title, projectId = k.projectId, dueDate = due, priority = p.priority ?: 0, labelTitles = p.labels)
+        val typed = p.typedDates(null, false)
+        val local = repo.createTask(
+            title = p.title, projectId = k.projectId, dueDate = typed.dates.due, startDate = typed.dates.start, endDate = typed.dates.end, repeat = typed.repeat,
+            priority = p.priority ?: 0, labelTitles = p.labels,
+        )
+        if (p.assignees.isNotEmpty()) extras.assignNames(local, p.assignees)
         val id = serverIdOf(local) ?: return@kanbanAction // stays in the default section until online
         val position = topPosition(column, k.placement)
         kanban.value = kanban.value?.let { it.copy(placement = it.placement + (id to Placement(bucket, position))) }

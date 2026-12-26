@@ -1,5 +1,6 @@
 package org.opentick.android.ui.tasks
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -255,6 +256,23 @@ class TaskExtras(
         if (!online || projectServerId == null) return
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { api.projectUsers(projectServerId) } }.onSuccess { members.value = it }
+        }
+    }
+
+    /** Assigns the people typed as @username (online); names the list doesn't know are left out. */
+    suspend fun assignNames(taskId: Long, names: List<String>) {
+        if (!online) return
+        try {
+            val sid = serverIdOf(taskId) ?: throw IOException("offline")
+            withContext(Dispatchers.IO) {
+                val people = api.projectUsers(api.task(sid).projectId)
+                for (name in names) people.find { it.username.equals(name, true) }?.let { api.assign(sid, it.id) }
+            }
+            repo.refreshTask(taskId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message.value = explain(e, "assign tasks")
         }
     }
 

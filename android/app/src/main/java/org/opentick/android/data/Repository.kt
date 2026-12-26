@@ -3,6 +3,7 @@ package org.opentick.android.data
 import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
+import org.opentick.android.util.RepeatFields
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +72,9 @@ class Repository(
         description: String = "",
         /** Local id of the parent task: the new task becomes its subtask. */
         parentId: Long? = null,
+        startDate: Long? = null,
+        endDate: Long? = null,
+        repeat: RepeatFields? = null,
     ): Long = withContext(Dispatchers.IO) {
         val pid = projectId ?: ensureInbox().id
         val labelIds = labelTitles.map { ensureLabel(it) }
@@ -78,6 +82,7 @@ class Repository(
             TaskEntity(
                 projectId = pid, title = title.trim(), description = description, dueDate = dueDate,
                 priority = priority, labelIds = joinIds(labelIds), dirty = true, parentId = parentId,
+                startDate = startDate, endDate = endDate, repeatRule = repeat?.rule.orEmpty(), repeatAfter = repeat?.after ?: 0, repeatMode = repeat?.mode ?: 0,
             ),
         )
         changed()
