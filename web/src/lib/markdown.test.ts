@@ -24,6 +24,48 @@ describe('renderMarkdown images', () => {
 	})
 })
 
+describe('renderMarkdown links', () => {
+	const render = (src: string) => {
+		const el = document.createElement('div')
+		el.innerHTML = renderMarkdown(src)
+		return el
+	}
+
+	it.each([
+		'[a](https://x/(https://y/onmouseover=alert(1)//)',
+		'[a](https://x/(https://y/onmouseover=window.pwned=1//)',
+		'[a](https://a![onclick=alert(1)](https://b))',
+		'[a](https://x/`onclick=alert(1)`)',
+		'![a](https://x/(https://y/onerror=alert(1)//)',
+		'![`x`](https://x/a.png)',
+		'https://x/"onclick=alert(1)',
+		'[a](https://x/"onclick=alert(1))',
+		'[a](https://x/\u00000\u0000onclick=alert(1))',
+		'`"onclick=alert(1) x="` [a](https://x/\u00000\u0000)',
+	])('never turns text into attributes: %s', src => {
+		const allowed = ['href', 'target', 'rel', 'class', 'src', 'alt']
+		for (const el of render(src).querySelectorAll('*')) {
+			expect(el.getAttributeNames().filter(name => !allowed.includes(name))).toEqual([])
+		}
+	})
+
+	it('does not link other schemes', () => {
+		expect(render('[a](javascript:alert)').querySelector('a')).toBeNull()
+	})
+
+	it('keeps formatting in the link text and out of the address', () => {
+		const a = render('[**b** `c`](https://x.test/a_b_c)').querySelector('a')!
+		expect(a.getAttribute('href')).toBe('https://x.test/a_b_c')
+		expect(a.innerHTML).toBe('<strong>b</strong> <code>c</code>')
+	})
+
+	it('links bare addresses, also with underscores', () => {
+		const a = render('see (https://x.test/_a_?b=1&c=2)').querySelector('a')!
+		expect(a.getAttribute('href')).toBe('https://x.test/_a_?b=1&c=2')
+		expect(a.textContent).toBe('https://x.test/_a_?b=1&c=2')
+	})
+})
+
 describe('embeddedAttachmentIds', () => {
 	it('collects attachment image ids', () => {
 		expect([...embeddedAttachmentIds('a ![x](attachment:3)\n![](attachment:7) [l](attachment:9)')]).toEqual([3, 7])
