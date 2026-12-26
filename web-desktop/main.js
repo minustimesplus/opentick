@@ -15,6 +15,7 @@ const https = require('https')
 const path = require('path')
 const linkedin = require('./linkedin')
 const gemini = require('./gemini')
+const {isLoopbackHost, requestPath} = require('./loopback')
 
 const APP_DIR = path.join(__dirname, 'app')
 // Fixed so the page origin (and with it localStorage) stays stable between launches.
@@ -123,8 +124,7 @@ function normalizeServerUrl(input) {
 }
 
 // ─── Local server + API proxy ────────────────────────────────────────
-function serveStatic(req, res) {
-	const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+function serveStatic(urlPath, res) {
 	let filePath = path.normalize(path.join(APP_DIR, urlPath))
 	if (!filePath.startsWith(APP_DIR + path.sep) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
 		// SPA fallback: the router handles every non-asset path.
@@ -243,10 +243,16 @@ async function clearOffline() {
 
 function startServer() {
 	const server = http.createServer((req, res) => {
+		const urlPath = requestPath(req.url)
+		if (urlPath === null || !isLoopbackHost(req.headers.host, server.address()?.port)) {
+			res.writeHead(400)
+			res.end()
+			return
+		}
 		if (req.url.startsWith('/api/')) {
 			proxyApi(req, res)
 		} else {
-			serveStatic(req, res)
+			serveStatic(urlPath, res)
 		}
 	})
 
@@ -330,8 +336,8 @@ function startBrowserSignIn() {
 		let redirectUri = ''
 		let timer = null
 		const server = http.createServer(async (req, res) => {
-			const url = new URL(req.url, 'http://127.0.0.1')
-			if (url.pathname !== '/callback' || url.searchParams.get('state') !== state) {
+			const url = requestPath(req.url) === '/callback' ? new URL(req.url, 'http://127.0.0.1') : null
+			if (!url || url.searchParams.get('state') !== state) {
 				res.writeHead(404)
 				res.end()
 				return
@@ -467,6 +473,10 @@ function createMainWindow() {
 			event.preventDefault()
 			if (/^https?:/i.test(url)) shell.openExternal(url)
 		}
+	})
+	// The server the user picked may redirect; the page's IPC access must not go along.
+	mainWindow.webContents.on('will-redirect', (event, url) => {
+		if (!url.startsWith(origin + '/')) event.preventDefault()
 	})
 	mainWindow.webContents.on('did-finish-load', () => {
 		if (downloadedVersion) mainWindow.webContents.send('update:ready', downloadedVersion)
