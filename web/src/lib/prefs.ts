@@ -3,6 +3,7 @@ import type {ThemeColor} from './theme'
 import type {TimelineScale} from './timeline'
 import type {MatrixQuadrantView, QuadrantRule} from './matrix'
 import type {ListGroup, ListSort} from './listGrouping'
+import type {ContactSort} from './people'
 import {isMobile} from './viewport'
 import {smartListDefaults, type SmartListKey, type Visibility} from './smartLists'
 
@@ -56,6 +57,11 @@ export interface Prefs {
 	/** People > Settings: characters of a contact's About, and of other long texts (experience descriptions), shown before "more". 0 shows everything. */
 	peopleAboutCutoff: number
 	peopleEntryCutoff: number
+	peopleSort: ContactSort
+	/** Possible duplicates the user said are different people (duplicateKey). */
+	peopleNotDuplicates: string[]
+	/** Whether the countdowns list the birthdays of contacts. */
+	countdownBirthdays: boolean
 	/** Width (px) of the habit detail pane, set by dragging its border. */
 	habitDetailWidth: number
 	/** Whether the weight panel above the habits list is open. */
@@ -196,6 +202,9 @@ const defaults: Prefs = {
 	// About three lines each in the default-width contact pane.
 	peopleAboutCutoff: 80,
 	peopleEntryCutoff: 120,
+	peopleSort: 'name',
+	peopleNotDuplicates: [],
+	countdownBirthdays: true,
 	habitDetailWidth: 460,
 	habitWeightOpen: false,
 	calendarShowArchived: false,

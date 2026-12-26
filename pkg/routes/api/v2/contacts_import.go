@@ -57,6 +57,37 @@ func RegisterContactImportRoutes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 		MaxBodyBytes:  contactImportMaxBody,
 	}, contactsImportBundle)
+
+	Register(api, huma.Operation{
+		OperationID: "contacts-import-vcard",
+		Summary:     "Import a vCard file",
+		Description: "Merges the people of a .vcf file, as Google, Apple and Outlook export it, into the contacts. Cards are matched by LinkedIn URL, then email, then name and phone. " +
+			"Known people only get their empty fields filled. Categories become tags; notes and further emails and phones go into a note. Embedded photos are read, photo URLs are not fetched.",
+		Method:        http.MethodPost,
+		Path:          "/contacts/import/vcard",
+		Tags:          tags,
+		DefaultStatus: http.StatusOK,
+		MaxBodyBytes:  contactImportMaxBody,
+	}, contactsImportVcard)
+
+	Register(api, huma.Operation{
+		OperationID: "contacts-export-vcard",
+		Summary:     "Export all contacts as vCard",
+		Description: "Returns every contact as one vCard 3.0 file, for Google, Apple or Outlook contacts. Work history and photos are left out; the account export has everything.",
+		Method:      http.MethodGet,
+		Path:        "/contacts/export/vcard",
+		Tags:        tags,
+		Responses: map[string]*huma.Response{
+			"200": {
+				Description: "The vCard file.",
+				Content: map[string]*huma.MediaType{
+					"text/vcard": {
+						Schema: &huma.Schema{Type: huma.TypeString},
+					},
+				},
+			},
+		},
+	}, contactsExportVcard)
 }
 
 func init() { AddRouteRegistrar(RegisterContactImportRoutes) }
@@ -77,6 +108,38 @@ func contactsImportLinkedinCSV(ctx context.Context, in *struct {
 		return nil, err
 	}
 	return &contactImportBody{Body: res}, nil
+}
+
+func contactsImportVcard(ctx context.Context, in *struct {
+	Body struct {
+		Vcard string `json:"vcard" minLength:"1" doc:"The text of the .vcf file, with any number of cards."`
+	}
+}) (*contactImportBody, error) {
+	res, err := contactsTx(ctx, func(s *xorm.Session, a web.Auth) (*models.ContactImportResult, error) {
+		return models.ImportVcards(s, a, in.Body.Vcard)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &contactImportBody{Body: res}, nil
+}
+
+type contactVcardResponse struct {
+	ContentType        string `header:"Content-Type"`
+	ContentDisposition string `header:"Content-Disposition"`
+	Body               []byte
+}
+
+func contactsExportVcard(ctx context.Context, _ *struct{}) (*contactVcardResponse, error) {
+	data, err := contactsTx(ctx, models.ExportVcards)
+	if err != nil {
+		return nil, err
+	}
+	return &contactVcardResponse{
+		ContentType:        "text/vcard; charset=utf-8",
+		ContentDisposition: `attachment; filename="contacts.vcf"`,
+		Body:               data,
+	}, nil
 }
 
 type contactBundleBody struct {

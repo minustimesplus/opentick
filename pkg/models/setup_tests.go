@@ -86,6 +86,7 @@ func SetupTests() {
 		"contact_group_members",
 		"contact_tags",
 		"contact_tag_links",
+		"contact_tasks",
 		"focus_sessions",
 		"project_invitations",
 		"agent_configs",

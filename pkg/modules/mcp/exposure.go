@@ -96,7 +96,7 @@ var toolOverrides = map[string]toolOverride{
 	},
 	"contacts-update": {
 		name:        "update_contact",
-		description: "Set fields on a contact: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD) and about. Only the fields you pass change; an empty string clears a field. Edited fields are locked so LinkedIn enrichment won't overwrite them, the same as editing in the app.",
+		description: "Set fields on a contact: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD) and about, last_contacted (a day as midnight UTC) and keep_in_touch_days. Only the fields you pass change; an empty string clears a field. Edited fields are locked so LinkedIn enrichment won't overwrite them, the same as editing in the app.",
 		positional:  []string{"id"},
 	},
 	"contacts-create": {
@@ -152,6 +152,7 @@ var exposedOperations = map[string]toolTier{
 	"contacts-remove-from-group":      typedTool,
 	"contacts-search":                 typedTool,
 	"contacts-tag":                    typedTool,
+	"contacts-tasks-create":           catalogTool,
 	"contacts-untag":                  typedTool,
 	"contacts-update":                 typedTool,
 	"filters-create":                  catalogTool,

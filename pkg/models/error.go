@@ -4349,3 +4349,30 @@ func (err ErrContactHasNoPhoto) HTTPError() web.HTTPError {
 		Message:  "This contact has no photo.",
 	}
 }
+
+// ErrContactTagExists represents an error where a contact tag would be renamed to the name of another one.
+type ErrContactTagExists struct {
+	Tag string
+}
+
+// IsErrContactTagExists checks if an error is ErrContactTagExists.
+func IsErrContactTagExists(err error) bool {
+	_, ok := err.(ErrContactTagExists)
+	return ok
+}
+
+func (err ErrContactTagExists) Error() string {
+	return fmt.Sprintf("Contact tag already exists [Tag: %s]", err.Tag)
+}
+
+// ErrCodeContactTagExists holds the unique world-error code of this error
+const ErrCodeContactTagExists = 26018
+
+// HTTPError holds the http error description
+func (err ErrContactTagExists) HTTPError() web.HTTPError {
+	return web.HTTPError{
+		HTTPCode: http.StatusConflict,
+		Code:     ErrCodeContactTagExists,
+		Message:  fmt.Sprintf("There is already a tag named %q.", err.Tag),
+	}
+}

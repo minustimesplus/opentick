@@ -182,7 +182,8 @@ data class ApiContact(
         tagIds = tagIds.orEmpty(), groupIds = groupIds.orEmpty(),
         schools = educations.orEmpty().map { it.school }.filter { it.isNotBlank() }.distinct(),
         searchText = (listOf(about) + educations.orEmpty().flatMap { listOf(it.degree, it.fieldOfStudy) } +
-            experiences.orEmpty().flatMap { listOf(it.company, it.title) }).filter { it.isNotBlank() }.joinToString(" "),
+            experiences.orEmpty().flatMap { listOf(it.company, it.title) } +
+            notes.orEmpty().map { it.body }).filter { it.isNotBlank() }.joinToString(" "),
         updated = updated,
     )
 }
