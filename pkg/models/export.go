@@ -63,6 +63,11 @@ func ExportUserData(s *xorm.Session, u *user.User) (err error) {
 	if err != nil {
 		return err
 	}
+	// Contacts with their history, notes and photos
+	err = exportContacts(s, u, dumpWriter)
+	if err != nil {
+		return err
+	}
 	// Background files
 	err = exportProjectBackgrounds(s, u, dumpWriter)
 	if err != nil {

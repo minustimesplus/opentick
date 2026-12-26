@@ -325,6 +325,8 @@ func TestContact_Delete(t *testing.T) {
 		db.AssertMissing(t, "contact_experiences", map[string]any{"contact_id": 1})
 		db.AssertMissing(t, "contact_notes", map[string]any{"contact_id": 1})
 		db.AssertMissing(t, "contact_group_members", map[string]any{"contact_id": 1})
+		db.AssertMissing(t, "contact_tasks", map[string]any{"contact_id": 1})
+		db.AssertExists(t, "tasks", map[string]any{"id": 1}, false)
 		db.AssertExists(t, "contact_groups", map[string]any{"id": 1}, false)
 		db.AssertExists(t, "contact_notes", map[string]any{"contact_id": 4}, false)
 	})

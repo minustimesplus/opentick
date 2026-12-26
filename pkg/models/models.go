@@ -99,6 +99,7 @@ func GetTables() []interface{} {
 		&ContactGroupMember{},
 		&ContactTag{},
 		&ContactTagLink{},
+		&ContactTask{},
 		&ContactLinkedinStatus{},
 		&FocusSession{},
 		&ProjectInvitation{},

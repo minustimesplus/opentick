@@ -40,6 +40,9 @@ const (
 	// ContactSourceBrightData marks contacts last written by a Bright Data run.
 	ContactSourceBrightData = "brightdata"
 
+	// ContactSourceVcard marks contacts created from a vCard file.
+	ContactSourceVcard = "vcard"
+
 	// ContactLockExperiences is the lock protecting a hand-edited experience list.
 	ContactLockExperiences = "experiences"
 	// ContactLockEducations is the lock protecting a hand-edited education list.
@@ -79,8 +82,11 @@ type Contact struct {
 	LinkedinURL string `xorm:"varchar(250) null index" json:"linkedin_url" maxLength:"250" doc:"The LinkedIn profile URL. Normalized by the server to https://www.linkedin.com/in/<handle>."`
 	Birthday    string `xorm:"varchar(10) null" json:"birthday" maxLength:"10" doc:"YYYY-MM-DD, or MM-DD when the year is unknown."`
 	About       string `xorm:"longtext null" json:"about" doc:"Free-form text about the contact."`
-	Source      string `xorm:"varchar(30) not null default 'manual'" json:"source" readOnly:"true" doc:"What last wrote this contact: manual, csv, linkedin or brightdata."`
-	RawData     string `xorm:"longtext null" json:"-"`
+	// LastContacted and KeepInTouchDays drive the "Keep in touch" list. Imports never write them, so they have no locks.
+	LastContacted   time.Time `xorm:"datetime null" json:"last_contacted" doc:"The day the user last was in touch with the contact. Only the calendar date in UTC is used; send it as midnight UTC (e.g. 2026-12-24T00:00:00Z). The zero date 0001-01-01T00:00:00Z means never."`
+	KeepInTouchDays int       `xorm:"int not null default 0" json:"keep_in_touch_days" minimum:"0" maximum:"3650" doc:"How many days may pass between two contacts before this one is due. 0 turns it off."`
+	Source          string    `xorm:"varchar(30) not null default 'manual'" json:"source" readOnly:"true" doc:"What last wrote this contact: manual, csv, vcard, linkedin or brightdata."`
+	RawData         string    `xorm:"longtext null" json:"-"`
 	// LockedFields are never overwritten by imports or enrichment.
 	LockedFields []string `xorm:"json null" json:"locked_fields" doc:"Fields edited by hand. Imports and enrichment never overwrite them. Editing a field locks it; send this list without a name to unlock that field again. Leave it out to keep the current locks."`
 	ImageFileID  int64    `xorm:"bigint null" json:"-"`
@@ -93,6 +99,7 @@ type Contact struct {
 	Educations  []*ContactEducation  `xorm:"-" json:"educations" readOnly:"true" doc:"Education history. Only set when reading a single contact."`
 	Notes       []*ContactNote       `xorm:"-" json:"notes" readOnly:"true" doc:"Notes, newest first. Only set when reading a single contact."`
 	TagIDs      []int64              `xorm:"-" json:"tag_ids" readOnly:"true" doc:"Ids of the contact's tags."`
+	TaskIDs     []int64              `xorm:"-" json:"task_ids" readOnly:"true" doc:"Ids of the tasks linked to the contact, oldest link first. Tasks in the trash stay linked."`
 	GroupIDs    []int64              `xorm:"-" json:"group_ids" readOnly:"true" doc:"Ids of the groups the contact is in."`
 	Tags        []string             `xorm:"-" json:"tags" readOnly:"true" doc:"Names of the contact's tags."`
 	Groups      []string             `xorm:"-" json:"groups" readOnly:"true" doc:"Names of the groups the contact is in."`
@@ -152,7 +159,7 @@ type ContactNote struct {
 	ID        int64     `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true"`
 	ContactID int64     `xorm:"bigint not null index" json:"contact_id" readOnly:"true"`
 	Body      string    `xorm:"longtext not null" json:"body" minLength:"1"`
-	Created   time.Time `xorm:"created not null" json:"created" readOnly:"true"`
+	Created   time.Time `xorm:"created not null" json:"created" doc:"When the note was written. Optional when adding one, to keep the date of a note that is put back; ignored on update."`
 	Updated   time.Time `xorm:"updated not null" json:"updated" readOnly:"true"`
 }
 
@@ -294,6 +301,10 @@ func (c *Contact) normalize() error {
 			return ErrContactInvalidBirthday{Birthday: c.Birthday}
 		}
 		c.Birthday = b
+	}
+	if !c.LastContacted.IsZero() {
+		d := c.LastContacted.UTC()
+		c.LastContacted = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 	}
 	return nil
 }
@@ -469,9 +480,17 @@ func (c *Contact) Update(s *xorm.Session, _ web.Auth) error {
 		*field = next
 		c.lock(name)
 	}
+	c.LastContacted = incoming.LastContacted
+	c.KeepInTouchDays = incoming.KeepInTouchDays
 	c.FirstName, c.LastName = splitContactName(c.FullName)
 
-	cols := append([]string{"first_name", "last_name", "locked_fields"}, contactEditableFields...)
+	cols := append([]string{
+		"first_name",
+		"last_name",
+		"locked_fields",
+		"last_contacted",
+		"keep_in_touch_days",
+	}, contactEditableFields...)
 	if _, err := s.ID(c.ID).Cols(cols...).Update(c); err != nil {
 		return err
 	}
@@ -505,6 +524,7 @@ func deleteContacts(s *xorm.Session, contacts []*Contact) error {
 		&ContactNote{},
 		&ContactTagLink{},
 		&ContactGroupMember{},
+		&ContactTask{},
 		&ContactLinkedinStatus{},
 	} {
 		if _, err := s.In("contact_id", ids).Delete(bean); err != nil {
@@ -589,6 +609,7 @@ func addContactLinks(s *xorm.Session, userID int64, contacts []*Contact) error {
 		c.present()
 		c.TagIDs = []int64{}
 		c.GroupIDs = []int64{}
+		c.TaskIDs = []int64{}
 		c.Tags = []string{}
 		c.Groups = []string{}
 		byID[c.ID] = c
@@ -640,6 +661,15 @@ func addContactLinks(s *xorm.Session, userID int64, contacts []*Contact) error {
 		}
 		c.GroupIDs = append(c.GroupIDs, m.GroupID)
 		c.Groups = append(c.Groups, name)
+	}
+	taskLinks := []*ContactTask{}
+	if err := contactScope(s, userID, ids).OrderBy("id ASC").Find(&taskLinks); err != nil {
+		return err
+	}
+	for _, l := range taskLinks {
+		if c, ok := byID[l.ContactID]; ok {
+			c.TaskIDs = append(c.TaskIDs, l.TaskID)
+		}
 	}
 	for _, c := range contacts {
 		sort.Strings(c.Tags)
