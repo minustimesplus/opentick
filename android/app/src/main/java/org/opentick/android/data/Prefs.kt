@@ -79,6 +79,36 @@ class Prefs(context: Context) {
         get() = sp.getInt("break_minutes", 5)
         set(v) = sp.edit().putInt("break_minutes", v).apply()
 
+    /** The hours "Plan my day" fills, in minutes of the day, and the pause between tasks. */
+    data class PlanHours(val start: Int, val end: Int, val gap: Int)
+
+    private val _planHours = MutableStateFlow(PlanHours(sp.getInt("plan_start", 540), sp.getInt("plan_end", 1080), sp.getInt("plan_gap", 0)))
+    val planHours: StateFlow<PlanHours> = _planHours
+    fun setPlanHours(v: PlanHours) {
+        sp.edit().putInt("plan_start", v.start).putInt("plan_end", v.end).putInt("plan_gap", v.gap).apply()
+        _planHours.value = v
+    }
+
+    /** Gemini model for the chat and the planner; empty for the default. */
+    var aiModel: String
+        get() = sp.getString("ai_model", "") ?: ""
+        set(v) = sp.edit().putString("ai_model", v).apply()
+
+    /** "gemini" to chat with Gemini although Hermes is set up. */
+    var aiChatWith: String
+        get() = sp.getString("ai_chat_with", "") ?: ""
+        set(v) = sp.edit().putString("ai_chat_with", v).apply()
+
+    /** Whether the account chats with a Hermes agent, as of the last look at its settings. */
+    var hermesOn: Boolean
+        get() = sp.getBoolean("hermes_on", false)
+        set(v) = sp.edit().putBoolean("hermes_on", v).apply()
+
+    /** Unread chats Hermes started that the user was told about; null before the first look. */
+    var knownUnreadChats: Set<Long>?
+        get() = sp.getString("known_unread_chats", null)?.let(::parseIds)
+        set(v) = sp.edit().putString("known_unread_chats", v?.joinToString(",")).apply()
+
     /** Install app updates in the background when Android allows it (Settings → About). */
     var autoUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)
@@ -189,7 +219,7 @@ class Prefs(context: Context) {
             .remove("server_url").remove("access_token").remove("refresh_token")
             .remove("username").remove("display_name").remove("last_sync")
             .remove("views").remove("views_snapshot").remove("hidden_calendars")
-            .remove("ignored_phone_matches")
+            .remove("ignored_phone_matches").remove("ai_chat_with").remove("hermes_on").remove("known_unread_chats")
             .apply()
         _views.value = Views()
         _hiddenCalendars.value = emptySet()

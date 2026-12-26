@@ -47,6 +47,11 @@ import org.opentick.android.util.allDayMillis
 import org.opentick.android.util.atTimeMillis
 import org.opentick.android.util.today
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import org.opentick.android.ai.AiStore
+import org.opentick.android.data.Api
+import org.opentick.android.data.Prefs
+import org.opentick.android.ui.habits.HabitsStore.Companion.errorText
 
 /** Which list the Tasks tab shows. */
 sealed interface ListSel {
@@ -70,7 +75,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { CHAT, PLAN, COUNTDOWNS, STATISTICS, AI_SETTINGS, SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -101,9 +106,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val habits = org.opentick.android.ui.habits.HabitsStore(ot.api, prefs, viewModelScope)
     /** Contacts, groups and tags (online only). */
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
+    /** Countdowns, birthdays and anniversaries (online only). */
+    val countdowns = org.opentick.android.ui.countdown.CountdownStore(ot.api, prefs, viewModelScope)
 
     val data: StateFlow<Data> = combine(repo.allProjects, repo.allLabels, repo.allTasks) { p, l, t -> Data(p, l, t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Data())
+
+    /** Plan my day and the chat with Hermes or Gemini. */
+    val ai = AiStore(ot.api, prefs, repo, data, feeds, ot.keys, ot.chatNews, viewModelScope)
 
     val syncState = repo.syncState
     val authExpired = repo.authExpired
@@ -128,10 +138,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
 
     private val foreground = object : DefaultLifecycleObserver {
-        override fun onStart(owner: LifecycleOwner) = feeds.retryNow()
+        override fun onStart(owner: LifecycleOwner) {
+            feeds.retryNow()
+            ai.resume()
+            checkChats()
+        }
     }
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = feeds.retryNow()
+        override fun onAvailable(network: Network) {
+            feeds.retryNow()
+            viewModelScope.launch { ai.resume() }
+        }
     }
 
     init {
@@ -159,6 +176,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
         runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
     }
+
+    fun setPlanHours(hours: Prefs.PlanHours) {
+        prefs.setPlanHours(hours)
+        ai.planByRules()
+    }
+
+    private fun offerUndo(moved: List<AiStore.Moved>, text: String) {
+        if (moved.isNotEmpty()) snack.value = Snack(text, "Undo") { viewModelScope.launch { ai.undo(moved) } }
+    }
+
+    private fun tasksText(n: Int) = if (n == 1) "1 task" else "$n tasks"
+
+    fun acceptPlan() = attempt { ai.acceptPlan().let { offerUndo(it, "${tasksText(it.size)} scheduled") } }
+    fun postponeLeft() = attempt { ai.postponeLeft().let { offerUndo(it, "${tasksText(it.size)} moved to tomorrow") } }
+
+    /** Shows a conversation with Hermes, on top of everything else. */
+    fun openChat(id: Long) {
+        openTaskId.value = null
+        ai.openChat(id)
+        if (pages.lastOrNull() != Page.CHAT) open(Page.CHAT)
+    }
+
+    /** Loads the agent setup and tells the user about chats Hermes started. */
+    fun checkChats() = viewModelScope.launch {
+        if (!agentsAvailable()) return@launch
+        try {
+            ai.loadConfig()
+            ot.chatNews.check()
+        } catch (_: java.io.IOException) {
+            // Offline; the next look finds them.
+        }
+    }
+
+    /** Runs something the user asked for and says what went wrong, if it did. */
+    fun attempt(block: suspend () -> Unit) = viewModelScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message.value = errorText(e)
+        }
+    }
+
+    /** Runs a server request away from the main thread. */
+    suspend fun <T> server(block: (Api) -> T): T = withContext(Dispatchers.IO) { block(ot.api) }
 
     fun sync() = viewModelScope.launch { repo.sync() }
 
@@ -458,7 +521,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Agents are offered with a server account and the AI feature switched on (web Settings > Features). */
     fun agentsAvailable(): Boolean = prefs.mode.value == AccountMode.SERVER && views.value.feature("ai")
 
-    suspend fun agentConfig(): AgentConfig = withContext(Dispatchers.IO) { ot.api.agentConfig() }
+    suspend fun agentConfig(): AgentConfig = ai.loadConfig() ?: throw java.io.IOException("Sign in to an OpenTick server to use agents.")
 
     /** The server id of a task, syncing first if it was made offline. */
     private suspend fun serverIdOf(taskId: Long): Long? {
@@ -558,6 +621,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() = viewModelScope.launch {
         auth.signOut()
+        ai.signedOut()
+        countdowns.clear()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)
     }

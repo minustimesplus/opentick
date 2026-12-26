@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             requestTab(tab)
             if (quickAdd) vm.quickAddTab.value = tab
         }
+        intent.getLongExtra(EXTRA_OPEN_CHAT, 0).takeIf { it != 0L }?.let { vm.openChat(it) }
         intent.getLongExtra(EXTRA_OPEN_HABIT, 0).takeIf { it != 0L }?.let { vm.habits.openId.value = it }
     }
 
@@ -116,5 +117,7 @@ class MainActivity : ComponentActivity() {
         /** Opens quick add in the tab or list the intent opens. */
         const val EXTRA_QUICK_ADD = "quick_add"
         const val EXTRA_OPEN_HABIT = "open_habit"
+        /** From a "Hermes" notification: the conversation to open. */
+        const val EXTRA_OPEN_CHAT = "open_chat"
     }
 }

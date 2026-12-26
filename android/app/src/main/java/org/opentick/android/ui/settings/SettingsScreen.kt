@@ -41,10 +41,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,10 +83,14 @@ import org.opentick.android.ui.theme.Yellow
 import org.opentick.android.update.UpdateState
 import org.opentick.android.update.Updater
 import android.os.Build
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.outlined.Settings
+import androidx.room.Update
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import org.opentick.android.util.LEAD_OPTIONS
 
 /** Grey page with a back arrow and a title, holding white setting cards. */
 @Composable
@@ -143,6 +143,7 @@ fun SettingsScreen(vm: MainViewModel, onSignIn: () -> Unit) {
             SettingsRow(Icons.Filled.Schedule, Accent, "Date & Time") { vm.open(Page.DATE_TIME) }
             SettingsRow(Icons.Filled.MusicNote, Accent, "Sounds & Notifications") { vm.open(Page.NOTIFICATIONS) }
             SettingsRow(Icons.Filled.Timer, Accent, "Pomodoro") { vm.open(Page.POMO_SETTINGS) }
+            SettingsRow(Icons.Filled.AutoAwesome, Accent, "AI Features") { vm.open(Page.AI_SETTINGS) }
             SettingsRow(Icons.AutoMirrored.Filled.FormatListBulleted, Accent, "General") { vm.open(Page.GENERAL) }
         }
         SettingsCard {
@@ -449,40 +450,3 @@ private fun SignOutDialog(vm: MainViewModel, pending: Int, onDismiss: () -> Unit
         containerColor = LocalExtra.current.card,
     )
 }
-
-@Composable
-private fun Label(text: String) {
-    Text(text, fontSize = 14.sp, color = LocalExtra.current.textSecondary, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp))
-}
-
-@Composable
-private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 16.sp, color = LocalExtra.current.text, modifier = Modifier.weight(1f))
-        RadioButton(selected, onClick, colors = RadioButtonDefaults.colors(selectedColor = Accent))
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val p = LocalExtra.current
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, color = p.text)
-            if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = p.textTertiary)
-        }
-        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
-    }
-}
-
-@Composable
-private fun Stepper(title: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
-    val p = LocalExtra.current
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), fontSize = 16.sp, color = p.text)
-        TextButton(onClick = { onChange((value - step).coerceIn(range)) }) { Text("−", fontSize = 18.sp, color = Accent) }
-        Text("$value min", color = p.text)
-        TextButton(onClick = { onChange((value + step).coerceIn(range)) }) { Text("+", fontSize = 18.sp, color = Accent) }
-    }
-}
-

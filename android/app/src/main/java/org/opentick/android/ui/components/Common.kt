@@ -3,9 +3,13 @@ package org.opentick.android.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -21,13 +25,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +57,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -52,8 +68,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.LocalExtra
+import org.opentick.android.ui.theme.PrioHigh
+import org.opentick.android.ui.theme.parseHex
 import org.opentick.android.util.splitEmoji
 import org.opentick.android.util.today
 
@@ -230,4 +249,84 @@ fun Avatar(name: String, size: Dp) {
     Box(Modifier.size(size).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
         Text(name.take(1).uppercase().ifEmpty { "O" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
+}
+
+/** A small button inside a card: filled when it is the main thing to do. */
+@Composable
+fun OtButton(text: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
+    val p = LocalExtra.current
+    Button(
+        onClick, modifier, enabled,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(containerColor = p.selected, contentColor = p.text),
+    ) {
+        if (icon != null) {
+            Icon(icon, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
+/** Asks before something that can't be undone. */
+@Composable
+fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action, color = PrioHigh) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = LocalExtra.current.card,
+    )
+}
+
+/** Options side by side, one of them picked. */
+@Composable
+fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    val p = LocalExtra.current
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (p.dark) p.divider else p.page).padding(3.dp)) {
+        for ((value, name) in options) {
+            val on = value == selected
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (on) p.card else Color.Transparent).clickable { onPick(value) }.padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(name, fontSize = 14.sp, color = if (on) p.text else p.textSecondary, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1) }
+        }
+    }
+}
+
+/** The colors lists, calendars and countdowns can have (web lib/tasks.ts). */
+val SWATCHES = listOf("E03131", "F76707", "FAB005", "40C057", "12B886", "15AABF", "4772FA", "7048E8", "BE4BDB", "E64980", "868E96")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Swatches(selected: String, colors: List<String>, onPick: (String) -> Unit) {
+    val p = LocalExtra.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (c in colors) Box(
+            Modifier.size(28.dp).clip(CircleShape).background(if (c.isEmpty()) p.divider else parseHex(c)).clickable { onPick(c) }
+                .semantics { contentDescription = if (c.isEmpty()) "No color" else "Color $c" },
+            contentAlignment = Alignment.Center,
+        ) { if (selected.removePrefix("#").equals(c, true)) Box(Modifier.size(11.dp).clip(CircleShape).background(Color.White)) }
+    }
+}
+
+/** Android's calendar dialog, which can also jump to a year. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PickDate(initial: LocalDate?, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val state = rememberDatePickerState((initial ?: today()).toEpochDay() * 86_400_000L)
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(LocalDate.ofEpochDay(Math.floorDiv(it, 86_400_000L))) }
+                onDismiss()
+            }) { Text("OK", color = Accent) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { DatePicker(state) }
 }

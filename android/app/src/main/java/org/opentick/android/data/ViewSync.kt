@@ -304,6 +304,9 @@ data class Views(val json: JsonObject = JsonObject(emptyMap())) {
     /** Settings > Features on the web; missing means on. */
     fun feature(name: String): Boolean = ((json["features"] as? JsonObject)?.get(name) as? JsonPrimitive)?.content != "false"
 
+    fun withFeature(name: String, on: Boolean) =
+        with("features", JsonObject((json["features"] as? JsonObject).orEmpty() + (name to JsonPrimitive(on))))
+
     fun with(key: String, value: JsonElement?): Views =
         Views(JsonObject(if (value == null) json - key else json + (key to value)))
 

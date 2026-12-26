@@ -21,6 +21,13 @@ import java.io.IOException
 import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.intOrNull
+import okhttp3.Call
 
 @Serializable
 data class ApiUser(
@@ -35,6 +42,11 @@ data class ApiUserSettings(
     @SerialName("default_project_id") val defaultProjectId: Long = 0,
     @SerialName("week_start") val weekStart: Int = 0,
     @SerialName("frontend_settings") val frontendSettings: JsonElement? = null,
+    /** Whether an invitation to a list waits for a yes instead of joining right away. */
+    @SerialName("confirm_project_invites") val confirmProjectInvites: Boolean = false,
+    @SerialName("notify_shared_task_done") val notifySharedTaskDone: Boolean = false,
+    @SerialName("notify_shared_task_created") val notifySharedTaskCreated: Boolean = false,
+    @SerialName("notify_shared_task_deleted") val notifySharedTaskDeleted: Boolean = false,
 ) {
     /** frontend_settings.views, shared with the web app; empty if not set up yet. */
     val views: JsonObject get() = ((frontendSettings as? JsonObject)?.get("views") as? JsonObject) ?: JsonObject(emptyMap())
@@ -46,7 +58,23 @@ data class AgentConfig(
     @SerialName("claude_token_set") val claudeTokenSet: Boolean = false,
     @SerialName("instinct_email") val instinctEmail: String = "",
     @SerialName("mailer_enabled") val mailerEnabled: Boolean = false,
+    /** Empty means [defaultSystemPrompt]. */
+    @SerialName("system_prompt") val systemPrompt: String = "",
+    @SerialName("default_system_prompt") val defaultSystemPrompt: String = "",
+    /** Private address agents email task commands to; empty until created. */
+    @SerialName("inbound_address") val inboundAddress: String = "",
+    @SerialName("inbound_enabled") val inboundEnabled: Boolean = false,
+    @SerialName("inbound_senders") val inboundSenders: String = "",
+    @SerialName("inbound_project_id") val inboundProjectId: Long = 0,
+    /** The hermes fields are missing on older servers. */
+    @SerialName("hermes_available") val hermesAvailable: Boolean = false,
+    @SerialName("hermes_enabled") val hermesEnabled: Boolean = false,
+    @SerialName("hermes_url") val hermesUrl: String = "",
+    @SerialName("hermes_key_set") val hermesKeySet: Boolean = false,
+    @SerialName("hermes_watch_mail") val hermesWatchMail: Boolean = false,
 ) {
+    val hermesOn get() = hermesAvailable && hermesEnabled && hermesKeySet
+
     fun ready(agent: String) = if (agent == "claude") claudeFireUrl.isNotBlank() && claudeTokenSet else instinctEmail.isNotBlank() && mailerEnabled
 }
 
@@ -57,6 +85,10 @@ data class AgentDispatch(
     val status: String = "",
     @SerialName("session_url") val sessionUrl: String = "",
     val error: String = "",
+    @SerialName("extra_prompt") val extraPrompt: String = "",
+    /** Sent because the task's list belongs to the agent. */
+    val automatic: Boolean = false,
+    val created: String = "",
 )
 
 @Serializable
@@ -250,7 +282,7 @@ data class TokenResponse(
 )
 
 /** The server answered with an error status. */
-class ApiException(val status: Int, message: String) : IOException(message)
+class ApiException(val status: Int, message: String, val code: Int = 0) : IOException(message)
 
 /** The session is gone (refresh failed); the user has to sign in again. */
 class AuthExpiredException : IOException("Your session expired. Please sign in again.")
@@ -390,50 +422,87 @@ class Api(private val prefs: Prefs) {
 
     // ─── Authenticated ─────────────────────────────────────────────────
 
-    private fun send(method: String, path: String, body: JsonElement?, merge: Boolean): String {
+    internal fun send(method: String, path: String, body: JsonElement?, merge: Boolean): String {
         val rb = body?.toString()?.toRequestBody(if (merge) mergeType else jsonType)
         return String(sendRaw(method, path, rb), Charsets.UTF_8)
     }
 
     /** Sends any body (JSON, multipart) and returns the raw response bytes, refreshing the session on 401. */
-    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?): ByteArray {
+    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?): ByteArray =
+        open(method, path, body).use { it.body?.bytes() ?: ByteArray(0) }
+
+    /** Sends a request with a fresh token and returns the successful response, which the caller closes. */
+    private fun open(method: String, path: String, body: okhttp3.RequestBody?, accept: String = "application/json", onCall: (Call) -> Unit = {}): Response {
         var token = prefs.accessToken ?: throw AuthExpiredException()
         if (tokenExpiresSoon(token) && prefs.refreshToken != null) {
             if (refresh(token)) token = prefs.accessToken!!
         }
-        var res = execute(method, path, body, token)
+        var res = execute(method, path, body, token, accept, onCall)
         if (res.code == 401) {
             res.close()
             if (!refresh(token)) throw AuthExpiredException()
-            res = execute(method, path, body, prefs.accessToken!!)
+            res = execute(method, path, body, prefs.accessToken!!, accept, onCall)
             if (res.code == 401) {
                 res.close()
                 throw AuthExpiredException()
             }
         }
+        if (res.isSuccessful) return res
         res.use {
-            val bytes = it.body?.bytes() ?: ByteArray(0)
-            if (!it.isSuccessful) throw ApiException(it.code, errorMessage(String(bytes, Charsets.UTF_8), it.code))
-            return bytes
+            val text = it.body?.string().orEmpty()
+            throw ApiException(it.code, errorMessage(text, it.code), errorCode(text))
         }
     }
 
-    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String): Response {
+    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String, accept: String, onCall: (Call) -> Unit): Response {
         val rb = body ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody(null) else null
         val req = Request.Builder().url(base() + path)
             .method(method, rb)
             .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
+            .header("Accept", accept)
             .build()
-        return http.newCall(req).execute()
+        return http.newCall(req).also(onCall).execute()
     }
+
+    /**
+     * The data of each server-sent event, until the server ends the stream.
+     * Collecting stops with an IOException when the connection breaks.
+     */
+    fun events(path: String): Flow<String> = callbackFlow {
+        var call: Call? = null
+        val reader = launch(Dispatchers.IO) {
+            try {
+                open("GET", path, null, "text/event-stream") { call = it }.use { res ->
+                    val source = res.body!!.source()
+                    val data = StringBuilder()
+                    while (true) {
+                        val line = source.readUtf8Line() ?: break
+                        if (line.startsWith("data:")) data.append(if (data.isEmpty()) "" else "\n").append(line.removePrefix("data:").removePrefix(" "))
+                        else if (line.isEmpty() && data.isNotEmpty()) {
+                            send(data.toString())
+                            data.clear()
+                        }
+                    }
+                }
+                close()
+            } catch (e: IOException) {
+                close(e)
+            }
+        }
+        awaitClose {
+            call?.cancel()
+            reader.cancel()
+        }
+    }
+
+    private fun errorCode(text: String): Int = runCatching { json.parseToJsonElement(text).jsonObject["code"]?.jsonPrimitive?.intOrNull }.getOrNull() ?: 0
 
     private fun errorMessage(text: String, code: Int): String = runCatching {
         val o = json.parseToJsonElement(text).jsonObject
         (o["detail"] ?: o["message"] ?: o["title"])?.jsonPrimitive?.content
     }.getOrNull() ?: "Request failed ($code)"
 
-    private inline fun <reified T> getAll(path: String, query: String = "", maxPages: Int = 50): List<T> {
+    internal inline fun <reified T> getAll(path: String, query: String = "", maxPages: Int = 50): List<T> {
         val out = mutableListOf<T>()
         var page = 1
         while (true) {

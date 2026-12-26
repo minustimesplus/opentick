@@ -34,7 +34,11 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.AssignmentInd
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.opentick.android.data.AccountMode
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.ui.ListSel
 import org.opentick.android.ui.MainViewModel
@@ -75,11 +80,13 @@ import org.opentick.android.ui.SmartList
 import org.opentick.android.ui.components.Avatar
 import org.opentick.android.ui.components.CalendarDayIcon
 import org.opentick.android.ui.components.ListIcon
+import org.opentick.android.ui.settings.Label
 import org.opentick.android.ui.theme.Accent
 import org.opentick.android.ui.theme.Cyan
 import org.opentick.android.ui.theme.Green
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.Orange
+import org.opentick.android.ui.theme.PrioHigh
 import org.opentick.android.ui.theme.parseHex
 import org.opentick.android.util.splitEmoji
 
@@ -132,6 +139,7 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 IconButton(onClick = { page(Page.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings", tint = p.icon, modifier = Modifier.size(25.dp)) }
             }
 
+            Shortcuts(vm, ::page)
             LazyColumn(Modifier.weight(1f)) {
                 if ("today" in smart) item {
                     DrawerItem({ CalendarDayIcon(Orange, size = 22.dp) }, "Today", counts[SmartList.TODAY], sel == ListSel.Smart(SmartList.TODAY)) { pick(ListSel.Smart(SmartList.TODAY)) }
@@ -281,6 +289,41 @@ private fun ProjectItem(
         DropdownMenu(menuFor == proj, { setMenu(null) }) {
             DropdownMenuItem(text = { Text("Edit") }, onClick = { edit(proj); setMenu(null) })
             DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { vm.deleteProject(proj.id); setMenu(null) })
+        }
+    }
+}
+
+/** The pages that are no list: the chat, the day planner, countdowns and statistics. */
+@Composable
+private fun Shortcuts(vm: MainViewModel, open: (Page) -> Unit) {
+    val p = LocalExtra.current
+    val views by vm.views.collectAsState()
+    val mode by vm.prefs.mode.collectAsState()
+    val chats by vm.ai.chats.collectAsState()
+    val pages = buildList {
+        if (views.feature("ai")) {
+            add(Triple(Page.CHAT, Icons.Outlined.AutoAwesome, "Chat"))
+            add(Triple(Page.PLAN, Icons.Outlined.EventAvailable, "Plan"))
+        }
+        if (mode == AccountMode.SERVER) {
+            if (views.feature("countdown")) add(Triple(Page.COUNTDOWNS, Icons.Outlined.HourglassBottom, "Countdown"))
+            add(Triple(Page.STATISTICS, Icons.Outlined.BarChart, "Statistics"))
+        }
+    }
+    if (pages.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, bottom = 10.dp)) {
+        for ((page, icon, name) in pages) {
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { open(page) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box {
+                    Icon(icon, null, tint = Accent, modifier = Modifier.size(24.dp))
+                    if (page == Page.CHAT && chats.any { it.unread }) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(PrioHigh))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(name, fontSize = 12.sp, color = p.textSecondary, maxLines = 1)
+            }
         }
     }
 }

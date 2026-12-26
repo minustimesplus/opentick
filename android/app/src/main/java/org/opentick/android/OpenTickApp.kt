@@ -11,6 +11,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import org.opentick.android.ai.ChatNews
+import org.opentick.android.ai.KeyVault
 import org.opentick.android.auth.AuthManager
 import org.opentick.android.data.AccountMode
 import org.opentick.android.data.Api
@@ -32,6 +34,8 @@ class OpenTickApp : Application(), Configuration.Provider {
     lateinit var reminders: Reminders
     lateinit var db: AppDatabase
     lateinit var updater: Updater
+    lateinit var chatNews: ChatNews
+    val keys by lazy { KeyVault(this) }
     /** What the habit widgets show (habits live on the server). */
     val habitWidgets by lazy { HabitsWidgetStore(this) }
     val scope = CoroutineScope(SupervisorJob())
@@ -49,6 +53,7 @@ class OpenTickApp : Application(), Configuration.Provider {
         auth = AuthManager(this, prefs, api, repo)
         reminders = Reminders(this, prefs)
         updater = Updater(this, prefs)
+        chatNews = ChatNews(this, api, prefs)
 
         if (prefs.mode.value == AccountMode.SERVER) SyncWorker.schedulePeriodic(this)
         UpdateWorker.schedulePeriodic(this)

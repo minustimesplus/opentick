@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DrawerValue
@@ -50,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import org.opentick.android.data.AccountMode
+import org.opentick.android.ui.ai.ChatScreen
+import org.opentick.android.ui.ai.PlanScreen
 import org.opentick.android.ui.auth.LoginScreen
 import org.opentick.android.ui.calendar.CalendarScreen
 import org.opentick.android.ui.components.CalendarDayIcon
@@ -59,11 +63,13 @@ import org.opentick.android.ui.people.PeopleScreen
 import org.opentick.android.ui.components.MatrixTabIcon
 import org.opentick.android.ui.components.PomoTabIcon
 import org.opentick.android.ui.components.TaskTabIcon
+import org.opentick.android.ui.countdown.CountdownScreen
 import org.opentick.android.ui.focus.FocusScreen
 import org.opentick.android.ui.matrix.MatrixScreen
 import org.opentick.android.ui.search.SearchScreen
 import org.opentick.android.ui.settings.AboutPage
 import org.opentick.android.ui.settings.AccountSettings
+import org.opentick.android.ui.settings.AiSettings
 import org.opentick.android.ui.settings.AppearanceSettings
 import org.opentick.android.ui.settings.DateTimeSettings
 import org.opentick.android.ui.settings.GeneralSettings
@@ -71,6 +77,7 @@ import org.opentick.android.ui.settings.NotificationSettings
 import org.opentick.android.ui.settings.PomoSettings
 import org.opentick.android.ui.settings.SettingsScreen
 import org.opentick.android.ui.settings.TabBarSettings
+import org.opentick.android.ui.stats.StatisticsScreen
 import org.opentick.android.ui.tasks.ListDrawer
 import org.opentick.android.ui.tasks.TaskDetailScreen
 import org.opentick.android.ui.tasks.TaskListScreen
@@ -86,7 +93,12 @@ enum class Tab(val title: String, val description: String) {
     HABITS("Habit", "Develop a habit and track your weight."),
     PEOPLE("People", "Keep your contacts, their history and notes."),
     POMO("Pomodoro", "Use the Pomo timer to keep focus."),
-    SEARCH("Search", "Do a quick search easily.");
+    SEARCH("Search", "Do a quick search easily."),
+    CHAT("Chat", "Ask Hermes or Gemini, or have your day planned."),
+    COUNTDOWN("Countdown", "Count the days to birthdays, trips and exams.");
+
+    /** The web's key for switching the whole feature off, for the ones the phone follows. */
+    val feature: String? get() = when (this) { CHAT -> "ai"; COUNTDOWN -> "countdown"; else -> null }
 
     companion object {
         fun parse(pref: String): List<Tab> {
@@ -105,12 +117,15 @@ fun TabIcon(tab: Tab, color: Color, modifier: Modifier = Modifier) = when (tab) 
     Tab.PEOPLE -> Icon(Icons.Rounded.People, null, tint = color, modifier = modifier.size(30.dp))
     Tab.POMO -> PomoTabIcon(color, modifier)
     Tab.SEARCH -> Icon(Icons.Rounded.Search, null, tint = color, modifier = modifier.size(30.dp))
+    Tab.CHAT -> Icon(Icons.Rounded.AutoAwesome, null, tint = color, modifier = modifier.size(27.dp))
+    Tab.COUNTDOWN -> Icon(Icons.Rounded.HourglassBottom, null, tint = color, modifier = modifier.size(27.dp))
 }
 
 @Composable
 fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: String?, onOAuthErrorShown: () -> Unit) {
     val tabsPref by vm.prefs.tabs.collectAsState()
-    val tabs = Tab.parse(tabsPref)
+    val views by vm.views.collectAsState()
+    val tabs = Tab.parse(tabsPref).filter { t -> t.feature?.let(views::feature) ?: true }
     var tab by rememberSaveable { mutableStateOf(tabRequest?.first ?: Tab.TASKS) }
     LaunchedEffect(tabRequest) { if (tabRequest != null) tab = tabRequest.first }
     // Pomodoro, and a tab a widget asked for, open even when they're not in the tab bar.
@@ -173,6 +188,8 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                         Tab.PEOPLE -> PeopleScreen(vm)
                         Tab.POMO -> FocusScreen(vm)
                         Tab.SEARCH -> SearchTab(vm)
+                        Tab.CHAT -> ChatScreen(vm)
+                        Tab.COUNTDOWN -> CountdownScreen(vm)
                     }
                 }
                 BottomBar(tabs, tab) { tab = it }
@@ -185,6 +202,11 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
             BackHandler { vm.back() }
             Box(Modifier.fillMaxSize().background(p.page)) {
                 when (page) {
+                    Page.CHAT -> ChatScreen(vm, vm::back)
+                    Page.PLAN -> PlanScreen(vm)
+                    Page.COUNTDOWNS -> CountdownScreen(vm, vm::back)
+                    Page.STATISTICS -> StatisticsScreen(vm)
+                    Page.AI_SETTINGS -> AiSettings(vm)
                     Page.SETTINGS -> SettingsScreen(vm) { signingIn = true }
                     Page.TAB_BAR -> TabBarSettings(vm)
                     Page.APPEARANCE -> AppearanceSettings(vm)

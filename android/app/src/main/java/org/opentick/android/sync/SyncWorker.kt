@@ -21,7 +21,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val app = applicationContext as OpenTickApp
         if (app.prefs.mode.value != AccountMode.SERVER) return Result.success()
-        if (app.repo.sync()) return Result.success()
+        if (app.repo.sync()) {
+            runCatching { app.chatNews.check() }
+            return Result.success()
+        }
         val state = app.repo.syncState.value
         // Expired sessions need the user; retrying won't help.
         if (app.repo.authExpired.value) return Result.success()

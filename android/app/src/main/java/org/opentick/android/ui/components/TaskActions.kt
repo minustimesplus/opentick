@@ -256,7 +256,7 @@ fun AgentSendSheet(vm: MainViewModel, taskId: Long, initialAgent: String, onDism
                 config == null -> null
                 ready -> null
                 agent == "instinct" && config!!.instinctEmail.isNotBlank() && !config!!.mailerEnabled -> "The server can't send email, so tasks can't reach Instinct."
-                else -> "${agentName(agent)} isn't set up yet. Set it up on the web app under Settings → AI features."
+                else -> "${agentName(agent)} isn't set up yet. Set it up under Settings → AI Features."
             }
             if (note != null) Text(note, fontSize = 13.sp, color = PrioHigh, modifier = Modifier.padding(top = 10.dp))
             OutlinedTextField(

@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withContext
 
 /** Color of subscriptions without one, same as the web app. */
 const val DEFAULT_CALENDAR_COLOR = "12B886"
@@ -245,6 +246,16 @@ class CalendarFeeds(
         val m = YearMonth.from(today)
         months = setOf(m, m.plusMonths(1))
         launchLoad(force = false)
+    }
+
+    /** Loads the events of [days] and returns once they are in [events], as far as they could be loaded. */
+    suspend fun ensure(days: Iterable<java.time.LocalDate>) {
+        if (!signedIn()) return
+        months = months + monthsOf(days)
+        shown = true
+        withContext(io) { lock.withLock { load(force = false) } }
+        publish()
+        scheduleRetry()
     }
 
     /** Whether there is a server account; forgets another account's calendars. */
