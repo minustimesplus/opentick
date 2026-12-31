@@ -83,6 +83,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
+      "extendInfo": {"NSMicrophoneUsageDescription": "Record speech for dictation into OpenTick."},
       "icon": "icon.png",
       "category": "public.app-category.productivity",
       "target": [

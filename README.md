@@ -94,6 +94,14 @@ A native Android app lives in [`android/`](android/README.md). It works
 offline and syncs with OpenTick Cloud or your own server. Build the APK with
 `cd android && ./gradlew assembleRelease` and install it on your phone.
 
+### Voice dictation
+
+Set `ASSEMBLYAI_API_KEY` in the OpenTick **server** environment and restart the server to enable paid dictation for signed-in users. Keep the key out of client builds. Use HTTPS between the app and server. If you run a reverse proxy, allow 5 MiB request bodies and at least 30 seconds for transcription.
+
+Use the microphone in Quick Add, task titles, task descriptions (tap existing notes to edit on Android), or desktop chat. Grant microphone permission, speak, then select the checkmark to transcribe. Recording stops at five minutes and waits for confirmation. Cancel before finishing to discard it. Review the inserted text before sending a chat or creating a task. Existing task edits autosave as usual.
+
+Dictation requires a connection. OpenTick forwards recordings to AssemblyAI's EU endpoint, without adding them to the sync queue or saving them as attachments. Provider retention and charges apply even if you dismiss an already submitted request. Each server process accepts up to ten recordings per user per minute.
+
 ## AI assistants and the command line
 
 OpenTick has an MCP server at `/api/v2/mcp` for Claude, Codex and other

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {ArrowUp, CalendarCheck, History, Square, SquarePen, Trash2} from 'lucide-vue-next'
@@ -268,6 +269,7 @@ async function apply(m: ChatMessage) {
 		</div>
 
 		<form class="col compose" @submit.prevent="send()">
+			<VoiceInput :target="inputEl" />
 			<textarea
 				ref="inputEl"
 				v-model="text"

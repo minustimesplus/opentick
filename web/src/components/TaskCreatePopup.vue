@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, ref} from 'vue'
 import {CalendarDays, Flag, Inbox, Menu} from 'lucide-vue-next'
 import Popover, {type Anchor} from './Popover.vue'
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{close: [], created: [number]}>()
 
 const data = useData()
+const titleEl = ref<HTMLInputElement | null>(null)
 const title = ref('')
 const description = ref('')
 const priority = ref<Level>((props.defaults?.priority as Level | undefined) ?? props.priority)
@@ -102,7 +104,9 @@ function onClose() {
 				</button>
 			</header>
 			<div class="tcp-body">
+				<VoiceInput :target="titleEl" class="title-mic" />
 				<input
+					ref="titleEl"
 					v-model="title"
 					v-focus
 					class="tcp-title"
@@ -174,6 +178,7 @@ function onClose() {
 }
 
 .tcp-body {
+	position: relative;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
@@ -182,7 +187,9 @@ function onClose() {
 	min-height: 0;
 }
 
+.title-mic { position: absolute; right: 12px; }
 .tcp-title {
+	width: calc(100% - 36px);
 	border: none;
 	outline: none;
 	background: none;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, ref, watch} from 'vue'
 import {AtSign, Plus, CalendarDays, CircleUserRound, Flag, Hash, Inbox, ListIcon, Menu, Repeat, Tag} from 'lucide-vue-next'
 import Popover from './Popover.vue'
@@ -329,6 +330,7 @@ async function submit() {
 					@keydown="onKeydown"
 				>
 			</div>
+			<VoiceInput :target="input" />
 			<div v-if="focused || text" class="tools" @mousedown.prevent>
 				<button ref="dateBtn" class="tool" :class="{on: !!pickedDate}" :title="t('date')" @click="pickingDate = true">
 					<CalendarDays :size="16" /><span v-if="pickedLabel" class="tool-label">{{ pickedLabel }}</span>

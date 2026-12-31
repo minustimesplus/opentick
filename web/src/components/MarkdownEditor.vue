@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, onBeforeUnmount, ref, watch} from 'vue'
 import {X} from 'lucide-vue-next'
 import {attachmentImageUrl, renderMarkdown, toggleTaskLine} from '@/lib/markdown'
@@ -345,6 +346,7 @@ function onInput(e: Event) {
 
 <template>
 	<div class="md-editor">
+		<VoiceInput :target="el" :key="taskId" class="note-mic" @edit="focus" />
 		<!-- eslint-disable-next-line vue/no-v-html -->
 		<div v-if="showPreview" ref="previewEl" class="md-preview" tabindex="0" @click="onPreviewClick" @focus="focus" v-html="html" />
 		<textarea
@@ -386,7 +388,9 @@ function onInput(e: Event) {
 </template>
 
 <style scoped>
+.note-mic { position: absolute; right: 0; top: 0; }
 .md-editor {
+	padding-right: 34px;
 	position: relative;
 }
 

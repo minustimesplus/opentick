@@ -2,6 +2,14 @@ import {computed} from 'vue'
 import {prefs} from './prefs'
 
 const en = {
+	dictate: 'Dictate',
+	voiceStarting: 'Waiting for microphone…',
+	voiceSending: 'Transcribing…',
+	voiceFinish: 'Finish and transcribe',
+	voicePrivacy: 'Transcribed by AssemblyAI in the EU · 5 min limit',
+	voiceError: 'Could not transcribe. Check your connection and try again.',
+	voiceMicError: 'Could not record. Check microphone access and try again.',
+	voiceConflict: 'Could not insert automatically. Copy your transcript below.',
 	today: 'Today',
 	tomorrow: 'Tomorrow',
 	yesterday: 'Yesterday',
