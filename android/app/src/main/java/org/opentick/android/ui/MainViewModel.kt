@@ -171,6 +171,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             combine(habits.habits, habits.loaded) { h, loaded -> h.takeIf { loaded } }
                 .collect { h -> if (h != null) ot.habitWidgets.publish(h) }
         }
+        // Keep Countdowns and Focus home screen widgets in sync with the app.
+        viewModelScope.launch {
+            combine(countdowns.countdowns, countdowns.loaded) { c, loaded -> c.takeIf { loaded } }
+                .collect { c -> if (c != null) ot.countdownWidgets.publish(c) }
+        }
+        viewModelScope.launch {
+            focus.stats.collect { st -> if (st != null) ot.focusWidgets.publish(st) }
+        }
         // Subscribed calendars that failed (e.g. while the phone slept) load
         // again as soon as the app is back in front or the connection is back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)

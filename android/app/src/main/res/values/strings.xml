@@ -14,4 +14,8 @@
     <string name="widget_today_habits_desc">Today\'s habits; tap one to check in.</string>
     <string name="widget_weekly_habits">Weekly Habits</string>
     <string name="widget_weekly_habits_desc">How your habits went this week.</string>
+    <string name="widget_countdowns">Countdowns</string>
+    <string name="widget_countdowns_desc">Upcoming countdowns, birthdays, and anniversaries.</string>
+    <string name="widget_focus">Focus</string>
+    <string name="widget_focus_desc">Today\'s pomos, focus time, and quick timer launch.</string>
 </resources>

@@ -19,6 +19,7 @@ import org.opentick.android.data.AccountMode
 import org.opentick.android.linkedin.LinkedinUrl
 import org.opentick.android.ui.MainScreen
 import org.opentick.android.ui.MainViewModel
+import org.opentick.android.ui.Page
 import org.opentick.android.ui.Tab
 import org.opentick.android.ui.auth.LoginScreen
 import org.opentick.android.ui.theme.OpenTickTheme
@@ -120,6 +121,12 @@ class MainActivity : ComponentActivity() {
             if (quickAdd) vm.quickAddTab.value = tab
         }
         intent.getLongExtra(EXTRA_OPEN_HABIT, 0).takeIf { it != 0L }?.let { vm.habits.openId.value = it }
+        when (intent.getStringExtra(EXTRA_OPEN_PAGE)) {
+            "countdowns" -> {
+                vm.openTaskId.value = null
+                if (vm.pages.lastOrNull() != Page.COUNTDOWNS) vm.pages.add(Page.COUNTDOWNS)
+            }
+        }
     }
 
     companion object {
@@ -131,5 +138,6 @@ class MainActivity : ComponentActivity() {
         /** Opens quick add in the tab or list the intent opens. */
         const val EXTRA_QUICK_ADD = "quick_add"
         const val EXTRA_OPEN_HABIT = "open_habit"
+        const val EXTRA_OPEN_PAGE = "open_page"
     }
 }
