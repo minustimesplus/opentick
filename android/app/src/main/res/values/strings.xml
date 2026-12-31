@@ -1,4 +1,10 @@
 <resources>
+    <string name="dictate">Dictate</string>
+    <string name="voice_info">AssemblyAI · EU · 5 min limit</string>
+    <string name="voice_finish">Finish and transcribe</string>
+    <string name="voice_wait">Transcribing…</string>
+    <string name="voice_error">Could not transcribe. Check your connection and try again.</string>
+    <string name="voice_mic">Could not record. Check microphone access and try again.</string>
     <string name="app_name">OpenTick</string>
 
     <!-- Home screen widgets -->

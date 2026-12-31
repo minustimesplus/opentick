@@ -25,7 +25,7 @@ const UPDATE_CHECK_INTERVAL = 4 * 60 * 60 * 1000
 const UPSTREAM_TIMEOUT = 15 * 1000
 // Requests where the server itself waits on another server (calendar feeds).
 const SLOW_UPSTREAM_TIMEOUT = 40 * 1000
-const SLOW_PATH = /^\/api\/v[12]\/calendar-subscriptions\/\d+\/events$/
+const SLOW_PATH = /^\/api\/v[12]\/(?:calendar-subscriptions\/\d+\/events|voice\/transcribe)$/
 // How long connecting to the server may take before it counts as unreachable.
 const CONNECT_TIMEOUT = 6 * 1000
 const REPO = {owner: 'minustimesplus', repo: 'opentick-releases'}

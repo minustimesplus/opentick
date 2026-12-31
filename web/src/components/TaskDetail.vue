@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {ArrowUpToLine, Bot, CalendarDays, ChevronLeft, CircleUserRound, Copy, Flag, Inbox, Link, ListTree, Menu, MessageSquare, MoreHorizontal, Paperclip, RotateCcw, SquareX, Timer, Trash2, Unlink, Watch, X, Tag} from 'lucide-vue-next'
 import Popover from './Popover.vue'
@@ -300,6 +301,7 @@ const meta = computed(() => {
 			<button v-if="parent" class="parent-link" @click="emit('open', parent.id)">
 				<ChevronLeft :size="14" /> <span>{{ parent.title }}</span>
 			</button>
+			<VoiceInput :target="titleEl" :key="task.id" class="title-mic" />
 			<textarea
 				ref="titleEl"
 				v-model="title"
@@ -529,7 +531,9 @@ textarea {
 	background: var(--bg-hover);
 }
 
+.title-mic { float: right; }
 .title {
+	width: calc(100% - 36px);
 	font-size: 20px;
 	font-weight: 600;
 	line-height: 1.35;

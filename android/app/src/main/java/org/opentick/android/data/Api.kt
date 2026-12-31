@@ -538,6 +538,12 @@ class Api(private val prefs: Prefs) {
     /** An attachment's bytes. */
     fun attachment(taskId: Long, attachmentId: Long): ByteArray = sendRaw("GET", "/tasks/$taskId/attachments/$attachmentId", null)
 
+    fun transcribe(audio: ByteArray): String {
+        val body = audio.toRequestBody("application/octet-stream".toMediaType())
+        val response = sendRaw("POST", "/voice/transcribe", body)
+        return json.parseToJsonElement(response.decodeToString()).jsonObject.getValue("text").jsonPrimitive.content
+    }
+
     fun uploadAttachment(taskId: Long, name: String, bytes: ByteArray, mime: String) {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("files", name, bytes.toRequestBody(mime.toMediaType()))
