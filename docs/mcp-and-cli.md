@@ -1,7 +1,7 @@
 # AI assistants: MCP server and command line
 
-OpenTick exposes your tasks, projects, labels and people (contacts) to AI
-assistants through an MCP server, and to scripts through a command line client
+OpenTick exposes what you do in the app (tasks, lists, labels, people, habits,
+countdowns, focus sessions, weight and subscribed calendars) to AI assistants through an MCP server, and to scripts through a command line client
 (`otk`) that offers exactly the same tools.
 
 - MCP endpoint: `https://<your server>/api/v2/mcp` (streamable HTTP). The
@@ -83,12 +83,35 @@ People (the Personal CRM tools, same names and behaviour):
 | `add_to_group`, `remove_from_group`, `tag_contacts`, `untag_contacts` | Bulk writes. Take `dry_run` and report `changed`, `unchanged` and `unknown_ids`. |
 | `create_contact`, `update_contact` | Create (refuses duplicates unless `allow_duplicate`) and edit contacts. Edited fields are locked against LinkedIn imports. |
 | `add_note`, `add_experience`, `add_education` | Add history and notes. |
+| `update_note`, `delete_note`, `update_experience`, `delete_experience`, `update_education`, `delete_education` | Change or remove one entry; the entry ids come from `get_contact`. |
+| `delete_contact`, `delete_group`, `delete_tag` | Delete one contact (with history, notes and photo), group or tag. |
+| `find_contact_by_linkedin` | The contact behind a LinkedIn profile URL. |
 
-There is deliberately no tool that deletes contacts.
+Contacts are deleted one at a time: there is no bulk delete. `list_contacts`,
+`get_group` and `linkedin_queue` (the contacts the desktop app reads from
+LinkedIn next) are found with `find_action`. Reading LinkedIn itself happens in
+the desktop app or the browser extension, signed in as you.
 
 Tasks and projects: `tasks_list`, `tasks_read`, `tasks_create`, `tasks_update`,
-`tasks_delete`, `projects_*`, `labels_*`, `task_comments_*`, `task_assignees_*`
-and more through `find_action`.
+`tasks_delete`, `tasks_trash_list`, `tasks_trash_restore`, `projects_*`,
+`labels_*`, `task_comments_*`, `task_assignees_*`, and through `find_action`
+views, buckets, relations, invitations to lists, a list's AI context and
+sending a task to an agent.
+
+The rest of the app:
+
+| Tools | Area |
+|-------|------|
+| `habits_*`, `habits_checkins_*`, `habits_stats` | Habits and their daily check-ins. |
+| `countdowns_*` | Countdowns. |
+| `focus_sessions_*`, `focus_sessions_stats` | Focus (pomodoro) sessions. |
+| `weights_list`, `weights_set`, `weights_delete` | Body weight per day. |
+| `calendar_subscriptions_*` | Subscribed calendars, their events, and archiving an event. |
+
+Never available: your account settings, password, email, two-factor and sign-in, API and CalDAV
+tokens, account deletion and export, webhooks, public share links, file
+uploads, imports, admin routes, bulk deletes and emptying the trash. The app
+blocker runs on your computer and is not on the server at all.
 
 ## Command line (`otk`)
 

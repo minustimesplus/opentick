@@ -35,7 +35,8 @@ type ConnectionSettings struct {
 }
 
 type TokenPresets struct {
-	ReadOnly map[string][]string   `json:"read_only" doc:"Wildcard permissions expanded against routes."`
+	ReadOnly models.APIPermissions `json:"read_only" doc:"Exact permissions of the tools that change nothing."`
+	Write    models.APIPermissions `json:"write" doc:"Exact permissions of the tools that change something: the complement of read_only, for an agent that asks before each change."`
 	Typed    models.APIPermissions `json:"typed" doc:"Exact permissions used by the first-class tools."`
 	Full     map[string]string     `json:"full" doc:"Wildcard granting all advertised permissions."`
 }

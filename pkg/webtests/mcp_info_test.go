@@ -73,18 +73,33 @@ func TestMCPInfo(t *testing.T) {
 			var typed map[string][]string
 			require.NoError(t, json.Unmarshal(info.Presets["typed"], &typed))
 			crud := []string{"create", "delete", "read_all", "read_one", "update"}
-			assert.Len(t, typed, 8)
-			assert.ElementsMatch(t, []string{"create", "read_all", "update"}, typed["contact_groups"], "contact groups have no delete tool")
-			assert.NotContains(t, typed["contacts"], "delete", "contacts have no delete tool")
-			assert.Subset(t, typed["contacts"], []string{"create", "read_one", "update", "search", "distinct_values", "bulk_add_to_group", "notes"})
+			assert.Len(t, typed, 11)
+			assert.ElementsMatch(t, []string{"create", "delete", "read_all", "update"}, typed["contact_groups"], "get_group is a catalog action")
+			assert.Subset(t, typed["contacts"], []string{"create", "read_one", "update", "delete", "search", "distinct_values", "bulk_add_to_group", "notes", "notes_put", "notes_delete", "linkedin_lookup"})
+			assert.NotContains(t, typed["contacts"], "bulk_delete", "contacts are deleted one at a time")
 			for _, group := range []string{"projects", "labels", "tasks_comments"} {
 				assert.ElementsMatch(t, crud, typed[group], group)
 			}
-			// Tasks also have the typed skip-occurrence tool.
-			assert.ElementsMatch(t, append(crud, "skip_occurrence"), typed["tasks"], "tasks")
+			// Tasks also have the typed skip-occurrence and trash tools.
+			assert.ElementsMatch(t, append(crud, "skip_occurrence", "trash", "trash_restore"), typed["tasks"], "tasks")
+			assert.ElementsMatch(t, []string{"stats"}, typed["focus_sessions"])
+			assert.ElementsMatch(t, []string{"checkins", "checkins_delete", "checkins_put", "stats"}, typed["habits"])
+			assert.Subset(t, typed["other"], []string{"habits", "habits_post", "countdowns", "weights_put", "focus_sessions_post", "calendar_subscriptions"})
+
+			var readOnly, write map[string][]string
+			require.NoError(t, json.Unmarshal(info.Presets["read_only"], &readOnly))
+			require.NoError(t, json.Unmarshal(info.Presets["write"], &write))
+			assert.Subset(t, readOnly["contacts"], []string{"read_one", "search", "distinct_values", "linkedin_lookup"})
+			assert.Subset(t, write["contacts"], []string{"create", "update", "delete", "notes", "bulk_tag"})
+			for group, permissions := range readOnly {
+				for _, p := range permissions {
+					assert.NotContains(t, write[group], p, "%s.%s is both read-only and a change", group, p)
+				}
+			}
+			assert.Contains(t, readOnly["other"], "habits")
+			assert.Contains(t, write["other"], "habits_post")
 			assert.ElementsMatch(t, []string{"create", "delete", "read_all"}, typed["tasks_assignees"])
-			assert.Contains(t, typed["other"], "users")
-			assert.ElementsMatch(t, []string{"contact_tags", "users"}, typed["other"])
+			assert.Subset(t, typed["other"], []string{"contact_tags", "contact_tags_delete", "users"})
 			token := &models.APIToken{APIPermissions: models.APIPermissions{"other": {"users"}}}
 			assert.True(t, token.CanUseRoute("/api/v2/users", http.MethodGet))
 			assert.False(t, token.CanUseRoute("/api/v2/contact-tags", http.MethodGet), "each permission covers its own route only")

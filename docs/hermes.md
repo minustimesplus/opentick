@@ -44,10 +44,13 @@ on the server and never shown again.
 With a Gemini key in the desktop app as well, the chat lets you choose who
 answers.
 
-## Give Hermes access to your tasks
+## Give Hermes access to OpenTick
 
-Create two tokens under **Settings → AI features → MCP**, one of them read-only,
-and add both to Hermes' `config.yaml`:
+Hermes can do what you do in the app: tasks and lists, people (search, add,
+edit, notes, groups, tags), habits and check-ins, countdowns, focus sessions,
+weight, subscribed calendars, the trash and list invitations. Create two tokens
+under **Settings → AI features → MCP**, one **Read only** and one **Changes
+only**, and add both to Hermes' `config.yaml`:
 
 ```yaml
 mcp_servers:
@@ -60,15 +63,27 @@ mcp_servers:
     headers:
       Authorization: "Bearer ${OPENTICK_WRITE_TOKEN}"
     trust: untrusted
-    tools:
-      include: [tasks_create, tasks_update]
 approvals:
   mode: manual
 ```
 
-`trust: untrusted` is what makes Hermes ask. Without it, changes happen right
-away and OpenTick has nothing to show you. OpenTick allows one call at a time and
-has no "always allow".
+The first token can only look, so Hermes reads without asking. The second can
+only change things, and `trust: untrusted` makes Hermes ask before each of its
+calls. Without it, changes happen right away and OpenTick has nothing to show
+you. OpenTick allows one call at a time and has no "always allow".
+
+Tokens made before this version see less: a read-only one can't search your
+people, and the old setup only allowed creating and editing tasks. Create both
+again and remove `tools: include` from `opentick_write`.
+
+The same tools work from a terminal with `otk`, which talks to
+the same MCP server (`otk tools` lists them; see [MCP and CLI](mcp-and-cli.md)).
+
+Hermes can't do two things that run in the desktop app on your computer:
+reading LinkedIn profiles (a person it adds with a LinkedIn URL is read when you
+ask there) and the app blocker. It also has no access to your password, sign-in,
+API tokens, webhooks, public share links or admin settings, and it deletes one
+thing at a time: no bulk deletes, no emptying the trash.
 
 ## Email and other apps
 

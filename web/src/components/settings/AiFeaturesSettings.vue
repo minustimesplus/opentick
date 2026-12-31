@@ -13,7 +13,7 @@ import {geminiAvailable} from '@/lib/features'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
 
-type Preset = 'typed' | 'readOnly' | 'full'
+type Preset = 'typed' | 'readOnly' | 'write' | 'full'
 
 const info = ref<McpInfo | null>(null)
 const tokens = ref<ApiToken[]>([])
@@ -30,6 +30,7 @@ const newToken = ref('')
 const presets = computed(() => [
 	{value: 'typed' as const, label: t('mcpPresetTyped')},
 	{value: 'readOnly' as const, label: t('mcpPresetReadOnly')},
+	{value: 'write' as const, label: t('mcpPresetWrite')},
 	{value: 'full' as const, label: t('mcpPresetFull')},
 ])
 
@@ -61,6 +62,7 @@ function permissionsFor(which: Preset): ApiPermissions {
 	const groups: Record<string, string[] | string> = {
 		typed: info.value?.presets.typed ?? {},
 		readOnly: info.value?.presets.read_only ?? {},
+		write: info.value?.presets.write ?? {},
 		full: info.value?.presets.full ?? {},
 	}[which]
 	const out: ApiPermissions = {}
