@@ -64,6 +64,7 @@ import org.opentick.android.ui.components.PomoTabIcon
 import org.opentick.android.ui.components.TaskTabIcon
 import org.opentick.android.ui.countdowns.CountdownsScreen
 import org.opentick.android.ui.focus.FocusScreen
+import org.opentick.android.ui.focus.FocusStatsScreen
 import org.opentick.android.ui.matrix.MatrixScreen
 import org.opentick.android.ui.search.SearchScreen
 import org.opentick.android.ui.stats.StatisticsScreen
@@ -219,6 +220,7 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                     Page.TRASH -> TrashScreen(vm)
                     Page.COUNTDOWNS -> CountdownsScreen(vm)
                     Page.STATISTICS -> StatisticsScreen(vm)
+                    Page.FOCUS_STATS -> FocusStatsScreen(vm)
                 }
             }
         }

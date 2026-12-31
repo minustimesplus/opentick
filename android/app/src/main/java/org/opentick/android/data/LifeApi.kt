@@ -291,3 +291,34 @@ data class ApiUserStatistics(
     val projects: List<ApiStatsProject> = emptyList(),
     val score: ApiStatsScore = ApiStatsScore(),
 )
+
+// ─── Focus / Pomodoro sessions ─────────────────────────────────────────
+
+@Serializable
+data class ApiFocusSession(
+    val id: Long = 0,
+    @SerialName("task_id") val taskId: Long = 0,
+    val type: String = "pomo",
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    val duration: Long = 0,
+    val note: String = "",
+    val created: String = "",
+    val updated: String = "",
+)
+
+@Serializable
+data class ApiFocusDay(
+    val date: String = "",
+    val pomos: Long = 0,
+    @SerialName("focus_minutes") val focusMinutes: Long = 0,
+)
+
+@Serializable
+data class ApiFocusStats(
+    @SerialName("today_pomos") val todayPomos: Long = 0,
+    @SerialName("today_focus_minutes") val todayFocusMinutes: Long = 0,
+    @SerialName("total_pomos") val totalPomos: Long = 0,
+    @SerialName("total_focus_minutes") val totalFocusMinutes: Long = 0,
+    val history: List<ApiFocusDay> = emptyList(),
+)

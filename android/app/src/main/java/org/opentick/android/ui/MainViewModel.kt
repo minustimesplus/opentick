@@ -71,7 +71,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH, COUNTDOWNS, STATISTICS }
+enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH, COUNTDOWNS, STATISTICS, FOCUS_STATS }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -106,6 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val countdowns = org.opentick.android.ui.countdowns.CountdownsStore(ot.api, prefs, viewModelScope)
     /** Completion statistics and achievement score (online only). */
     val statistics = org.opentick.android.ui.stats.StatisticsStore(ot.api, prefs, viewModelScope)
+    /** Focus / Pomodoro session history and stats. */
+    val focus = org.opentick.android.ui.focus.FocusStore(ot.api, prefs, viewModelScope)
     /** Shared WebView host and import state machine for LinkedIn profiles. */
     val linkedinHost = org.opentick.android.linkedin.LinkedinWebHost(app)
     val linkedin = org.opentick.android.ui.people.LinkedinImportStore(
@@ -581,6 +583,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         linkedin.disconnect()
         countdowns.clear()
         statistics.clear()
+        focus.clear()
+        org.opentick.android.ui.focus.FocusAudio.stop()
         auth.signOut()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)

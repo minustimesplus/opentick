@@ -801,6 +801,32 @@ class Api(private val prefs: Prefs) {
         )
     }
 
+    // ─── Focus / Pomodoro sessions (online) ────────────────────────────
+
+    fun focusSessions(from: Instant? = null, to: Instant? = null, taskId: Long = 0, maxPages: Int = 5): List<ApiFocusSession> {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val parts = mutableListOf<String>()
+        if (from != null) parts += "from=${enc(from.toString())}"
+        if (to != null) parts += "to=${enc(to.toString())}"
+        if (taskId > 0) parts += "task_id=$taskId"
+        return getAll("/focus-sessions", parts.joinToString("&"), maxPages = maxPages)
+    }
+
+    fun createFocusSession(fields: JsonObject): ApiFocusSession =
+        json.decodeFromString(send("POST", "/focus-sessions", fields, false))
+
+    fun updateFocusSession(id: Long, patch: JsonObject): ApiFocusSession =
+        json.decodeFromString(send("PATCH", "/focus-sessions/$id", patch, true))
+
+    fun deleteFocusSession(id: Long) {
+        send("DELETE", "/focus-sessions/$id", null, false)
+    }
+
+    fun focusStats(days: Int = 30, timezone: String): ApiFocusStats {
+        val tz = java.net.URLEncoder.encode(timezone, "UTF-8")
+        return json.decodeFromString(send("GET", "/focus-sessions/stats?days=$days&timezone=$tz", null, false))
+    }
+
     // ─── AI agents (Settings > AI features on the web) ─────────────────
 
     fun agentConfig(): AgentConfig = json.decodeFromString(send("GET", "/agents/config", null, false))

@@ -285,10 +285,14 @@ fun NotificationSettings(vm: MainViewModel) {
 fun PomoSettings(vm: MainViewModel) {
     var focus by remember { mutableIntStateOf(vm.prefs.focusMinutes) }
     var brk by remember { mutableIntStateOf(vm.prefs.breakMinutes) }
+    var longBrk by remember { mutableIntStateOf(vm.prefs.longBreakMinutes) }
+    var every by remember { mutableIntStateOf(vm.prefs.longBreakEvery) }
     SettingsPage("Pomodoro", vm::back) {
         SettingsCard {
             Stepper("Pomo duration", focus, 5..120, 5) { focus = it; vm.prefs.focusMinutes = it }
-            Stepper("Break duration", brk, 1..60, 1) { brk = it; vm.prefs.breakMinutes = it }
+            Stepper("Short break", brk, 1..60, 1) { brk = it; vm.prefs.breakMinutes = it }
+            Stepper("Long break", longBrk, 5..60, 5) { longBrk = it; vm.prefs.longBreakMinutes = it }
+            Stepper("Long break interval", every, 1..12, 1, unit = "pomos") { every = it; vm.prefs.longBreakEvery = it }
         }
     }
 }
@@ -458,12 +462,12 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 @Composable
-private fun Stepper(title: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
+private fun Stepper(title: String, value: Int, range: IntRange, step: Int, unit: String = "min", onChange: (Int) -> Unit) {
     val p = LocalExtra.current
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontSize = 16.sp, color = p.text)
         TextButton(onClick = { onChange((value - step).coerceIn(range)) }) { Text("−", fontSize = 18.sp, color = Accent) }
-        Text("$value min", color = p.text)
+        Text("$value $unit", color = p.text)
         TextButton(onClick = { onChange((value + step).coerceIn(range)) }) { Text("+", fontSize = 18.sp, color = Accent) }
     }
 }

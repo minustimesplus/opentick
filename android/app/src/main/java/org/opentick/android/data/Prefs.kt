@@ -79,6 +79,29 @@ class Prefs(context: Context) {
         get() = sp.getInt("break_minutes", 5)
         set(v) = sp.edit().putInt("break_minutes", v).apply()
 
+    var longBreakMinutes: Int
+        get() = sp.getInt("long_break_minutes", 15)
+        set(v) = sp.edit().putInt("long_break_minutes", v).apply()
+
+    var longBreakEvery: Int
+        get() = sp.getInt("long_break_every", 4)
+        set(v) = sp.edit().putInt("long_break_every", v).apply()
+
+    private val _focusSound = stringFlow("focus_sound", "none")
+    val focusSound: StateFlow<String> = _focusSound
+    fun setFocusSound(v: String) {
+        sp.edit().putString("focus_sound", v).apply()
+        _focusSound.value = v
+    }
+
+    private val _focusSoundVolume = MutableStateFlow(sp.getFloat("focus_sound_volume", 0.45f))
+    val focusSoundVolume: StateFlow<Float> = _focusSoundVolume
+    fun setFocusSoundVolume(v: Float) {
+        val clamped = v.coerceIn(0f, 1f)
+        sp.edit().putFloat("focus_sound_volume", clamped).apply()
+        _focusSoundVolume.value = clamped
+    }
+
     /** Install app updates in the background when Android allows it (Settings → About). */
     var autoUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)
