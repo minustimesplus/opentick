@@ -14,6 +14,7 @@
   "homepage": "https://github.com/minustimesplus/opentick",
   "scripts": {
     "build:web": "cd ../web && npm ci && WEB_OUT_DIR=../web-desktop/app npm run build",
+    "build:blocker": "cd ../blocker && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o ../web-desktop/opentick-blockerd .",
     "start": "electron .",
     "dist": "electron-builder --linux deb AppImage --publish never"
   },
@@ -26,6 +27,7 @@
       "main.js",
       "linkedin.js",
       "gemini.js",
+      "blocker.js",
       "preload.js",
       "icon.png",
       "app/**/*"
@@ -37,6 +39,12 @@
       }
     ],
     "linux": {
+      "extraResources": [
+        {
+          "from": "opentick-blockerd",
+          "to": "opentick-blockerd"
+        }
+      ],
       "icon": "icon.png",
       "category": "Office",
       "synopsis": "TickTick-style to-do app for Vikunja",

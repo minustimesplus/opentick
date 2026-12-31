@@ -17,6 +17,64 @@ export interface GeminiModels {
 	message?: string
 }
 
+export interface BlockRule {
+	kind: 'exe' | 'dir' | 'flatpak'
+	value: string
+}
+
+export interface BlockedApp {
+	name: string
+	rules: BlockRule[]
+}
+
+export interface BlockLocks {
+	timer: boolean
+	restart: boolean
+	delay_minutes: number
+	random_text: number
+	has_password: boolean
+}
+
+export interface BlockList {
+	id: string
+	name: string
+	sites: string[]
+	apps: BlockedApp[]
+	/** Turned on by the focus timer. */
+	focus: boolean
+	locks: BlockLocks
+	active: {
+		source: 'manual' | 'focus'
+		started: string
+		until: string | null
+		/** When a requested unlock can be used. */
+		unlock_ready: string | null
+		/** The computer was restarted since the block was turned on. */
+		restarted: boolean
+		challenge?: string
+		/** Too many wrong passwords: no more tries before this. */
+		retry_at: string | null
+	} | null
+}
+
+export interface BlockerStatus {
+	version: number
+	now: string
+	lists: BlockList[]
+	events: {seq: number, time: string, kind: 'closing' | 'closed' | 'denied', app: string}[]
+	guarded: boolean
+}
+
+export type BlockListInput = Omit<BlockList, 'active' | 'locks'> & {locks: BlockLocks & {password: string}}
+
+export type BlockerRequest =
+	| {op: 'status' | 'focus_stop'}
+	| {op: 'save', list: BlockListInput}
+	| {op: 'delete' | 'request_unlock', id: string}
+	| {op: 'on', id: string, minutes: number}
+	| {op: 'off', id: string, password: string, text: string}
+	| {op: 'focus_start', until: string}
+
 // Bridge exposed by the Electron preload script (web-desktop/preload.js).
 // Undefined when the app runs in a regular browser.
 interface DesktopBridge {
@@ -75,6 +133,18 @@ interface DesktopBridge {
 		models(): Promise<GeminiModels>
 		/** One answer as JSON text that follows `schema`. */
 		generate(request: {model: string, system: string, messages: GeminiMessage[], schema: object}): Promise<{text?: string, error?: GeminiError, message?: string}>
+	}
+	/**
+	 * The app and website blocker (web-desktop/blocker.js). Its root helper
+	 * keeps the lists and enforces the locks. Linux only; missing in older builds.
+	 */
+	blocker?: {
+		/** `version` is the helper that comes with this app, `installable` whether the app can install it. */
+		setup(): Promise<{installed: boolean, installable: boolean, version: number}>
+		install(): Promise<{error?: 'needs_deb' | 'cancelled' | 'failed', message?: string}>
+		uninstall(): Promise<{error?: 'needs_deb' | 'cancelled' | 'failed', message?: string}>
+		apps(): Promise<(BlockedApp & {icon: string | null})[]>
+		request(body: BlockerRequest): Promise<{error?: string, id?: string, status?: BlockerStatus}>
 	}
 	/**
 	 * Files for the offline copy of the account (src/api/offline), kept in the

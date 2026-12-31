@@ -1,6 +1,6 @@
 # AGENT Instructions
 
-OpenTick: a TickTick-style to-do app built on Vikunja. Go API in `pkg/`, Vue 3 + TypeScript frontend in `web/` (npm), Electron desktop shell in `web-desktop/`. `veans/` is a separate Go module with its own `AGENTS.md`.
+OpenTick: a TickTick-style to-do app built on Vikunja. Go API in `pkg/`, Vue 3 + TypeScript frontend in `web/` (npm), Electron desktop shell in `web-desktop/`. `veans/` is a separate Go module with its own `AGENTS.md`. `blocker/` is another one: the root helper behind the app blocker, stdlib only (plain `go test ./...` works there).
 
 ## Commands
 
