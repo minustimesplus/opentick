@@ -28,6 +28,7 @@ jobs:
             go:
               - 'pkg/**'
               - 'veans/**'
+              - 'blocker/**'
               - 'build/**'
               - 'main.go'
               - 'magefile.go'
@@ -153,6 +154,23 @@ jobs:
         # api-build artifact.
         working-directory: veans
         run: mage test
+
+  blocker-test:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Vet and test
+        working-directory: blocker
+        run: |
+          go vet ./...
+          go test -race ./...
 
   check-translations:
     runs-on: ubuntu-latest

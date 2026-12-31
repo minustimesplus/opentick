@@ -40,6 +40,16 @@ contextBridge.exposeInMainWorld('ttDesktop', {
 		models: () => ipcRenderer.invoke('gemini:models'),
 		generate: request => ipcRenderer.invoke('gemini:generate', request),
 	},
+	// The app and website blocker (blocker.js), Linux only.
+	...(process.platform === 'linux' ? {
+		blocker: {
+			setup: () => ipcRenderer.invoke('blocker:setup'),
+			install: () => ipcRenderer.invoke('blocker:install'),
+			uninstall: () => ipcRenderer.invoke('blocker:uninstall'),
+			apps: () => ipcRenderer.invoke('blocker:apps'),
+			request: body => ipcRenderer.invoke('blocker:request', body),
+		},
+	} : {}),
 	// Files for the offline copy of the account (web/src/api/offline).
 	offlineStore: {
 		read: name => ipcRenderer.invoke('offline:read', name),

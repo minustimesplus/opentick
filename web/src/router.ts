@@ -20,6 +20,7 @@ export const router = createRouter({
 		{path: '/statistics', name: 'statistics', component: () => import('./views/StatisticsView.vue')},
 		{path: '/habits/:habitId?', name: 'habits', component: () => import('./views/HabitsView.vue')},
 		{path: '/focus', name: 'focus', component: () => import('./views/FocusView.vue')},
+		{path: '/blocker', name: 'blocker', component: () => import('./views/BlockerView.vue')},
 		{path: '/countdowns', name: 'countdowns', component: () => import('./views/CountdownsView.vue')},
 		{path: '/people/:list?/:contactId?', name: 'people', component: () => import('./views/PeopleView.vue')},
 		{path: '/plan', name: 'plan', component: () => import('./views/PlanView.vue')},

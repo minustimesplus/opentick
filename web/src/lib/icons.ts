@@ -75,6 +75,16 @@ export const FocusIcon = createLucideIcon('rail-focus', [
 	}],
 ])
 
+// A shield with a bar cut out, like a no-entry sign.
+export const BlockerIcon = createLucideIcon('rail-blocker', [
+	['path', {
+		...solid,
+		key: 'shield',
+		d: 'M12 2.2l7.4 2.7a1.3 1.3 0 0 1 .85 1.2v5.4c0 5-3.4 8.7-8.25 10.3C7.15 20.2 3.75 16.5 3.75 11.5V6.1a1.3 1.3 0 0 1 .85-1.2z'
+			+ 'M8.4 10.4a1.1 1.1 0 0 0 0 2.2h7.2a1.1 1.1 0 0 0 0-2.2z',
+	}],
+])
+
 export const SearchIcon = createLucideIcon('rail-search', [
 	['circle', {cx: '11', cy: '11', r: '7', 'stroke-width': '2.4', key: 'lens'}],
 	['path', {d: 'm16.2 16.2 4.3 4.3', 'stroke-width': '2.6', key: 'handle'}],

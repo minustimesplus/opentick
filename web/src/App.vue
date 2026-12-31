@@ -18,6 +18,7 @@ import Modal from './components/Modal.vue'
 import {useFocus} from './stores/focus'
 import {useAgents} from './stores/agents'
 import {useAi} from './stores/ai'
+import {useBlocker} from './stores/blocker'
 import {useCalendars} from './stores/calendars'
 import InviteDialog from './components/collab/InviteDialog.vue'
 import InviteBanner from './components/collab/InviteBanner.vue'
@@ -54,6 +55,7 @@ watchEffect(() => {
 
 const agents = useAgents()
 const ai = useAi()
+useBlocker().start()
 startViewSync()
 const showApp = computed(() => data.authed)
 

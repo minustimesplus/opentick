@@ -45,6 +45,9 @@ const routeFeatures: Record<string, Feature> = {
 /** Gemini needs the desktop app, which holds the key. The planner's own rules work everywhere. */
 export const geminiAvailable = !!desktop?.gemini
 
+/** Blocking apps and websites needs the desktop app and its helper (Linux only). */
+export const blockerAvailable = !!desktop?.blocker
+
 const HERMES_KEY = 'tt.hermes'
 
 /** Whether the account chats with a Hermes agent. Remembered, so /chat opens before the account has loaded. */
@@ -65,6 +68,7 @@ export function featureOn(feature: Feature): boolean {
 
 /** False when the route belongs to a feature that is turned off. */
 export function routeAllowed(route: {name?: RouteRecordNameGeneric | null}): boolean {
+	if (route.name === 'blocker') return blockerAvailable
 	const feature = routeFeatures[String(route.name ?? '')]
 	return !feature || (featureOn(feature) && (route.name !== 'chat' || chatAvailable.value))
 }
