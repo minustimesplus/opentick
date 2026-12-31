@@ -41,11 +41,18 @@ without a token even when the source repository is private. If you point the
 updater at a private releases repository, put a GitHub token with read access
 to its contents in `~/.config/OpenTick/update-token`.
 
+## App and website blocker
+
+`blocker.js` connects the Blocker view to the root helper in `../blocker` (Linux
+only). The `.deb` carries the helper; the app installs it through `pkexec` when
+asked. See `../blocker/README.md`.
+
 ## Development
 
 ```sh
 npm ci
 npm run build:web   # builds ../web into ./app
+npm run build:blocker  # builds ../blocker into ./opentick-blockerd (needs Go)
 npm start
 npm run dist        # .deb + AppImage in ./dist
 ```

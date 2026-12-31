@@ -148,6 +148,7 @@ To build the desktop app instead, see [`web-desktop/README.md`](web-desktop/READ
 cd web-desktop
 npm ci
 npm run build:web   # builds ../web into ./app
+npm run build:blocker  # builds ../blocker into ./opentick-blockerd (needs Go)
 npm run dist        # .deb + AppImage in ./dist
 ```
 
