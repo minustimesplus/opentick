@@ -55,7 +55,10 @@ import org.opentick.android.ui.calendar.CalendarScreen
 import org.opentick.android.ui.components.CalendarDayIcon
 import org.opentick.android.ui.components.HabitTabIcon
 import org.opentick.android.ui.habits.HabitsScreen
+import org.opentick.android.ui.people.LinkedinImportState
+import org.opentick.android.ui.people.LinkedinOverlay
 import org.opentick.android.ui.people.PeopleScreen
+import org.opentick.android.ui.people.PeopleSettingsPage
 import org.opentick.android.ui.components.MatrixTabIcon
 import org.opentick.android.ui.components.PomoTabIcon
 import org.opentick.android.ui.components.TaskTabIcon
@@ -151,8 +154,23 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
     }
     val actionsTask by vm.actionsTaskId.collectAsState()
     val agentSend by vm.agentSend.collectAsState()
+    val accountMode by vm.prefs.mode.collectAsState()
+    val linkedinState by vm.linkedin.state.collectAsState()
     // A browser sign in that started from Settings comes back here.
     LaunchedEffect(oauthError) { if (oauthError != null) signingIn = true }
+    // Resume a shared LinkedIn profile link that arrived before sign-in (or survived a 2FA process restart).
+    LaunchedEffect(accountMode, linkedinState) {
+        if (accountMode == AccountMode.SERVER && linkedinState is LinkedinImportState.Idle) {
+            val pending = vm.prefs.pendingLinkedinUrl
+            if (!pending.isNullOrBlank()) {
+                vm.prefs.pendingLinkedinUrl = null
+                vm.openTaskId.value = null
+                vm.pages.clear()
+                tab = Tab.PEOPLE
+                vm.linkedin.startImport(pending)
+            }
+        }
+    }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
@@ -192,6 +210,7 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                     Page.NOTIFICATIONS -> NotificationSettings(vm)
                     Page.POMO_SETTINGS -> PomoSettings(vm)
                     Page.GENERAL -> GeneralSettings(vm)
+                    Page.PEOPLE_SETTINGS -> PeopleSettingsPage(vm)
                     Page.ACCOUNT -> AccountSettings(vm)
                     Page.ABOUT -> AboutPage(vm)
                     Page.SEARCH -> SearchScreen(vm)
@@ -207,6 +226,28 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
 
         actionsTask?.let { id -> TaskActionsSheet(vm, id) { vm.actionsTaskId.value = null } }
         agentSend?.let { (id, agent) -> AgentSendSheet(vm, id, agent) { vm.agentSend.value = null } }
+
+        LinkedinOverlay(
+            vm = vm,
+            onSaveAsTask = { sharedText ->
+                scope.launch {
+                    val trimmed = sharedText.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val title = trimmed.lineSequence().first().take(200)
+                        val desc = if (trimmed.lines().size == 1 && trimmed.length <= 200) "" else trimmed
+                        val id = vm.repo.createTask(title, null, description = desc)
+                        vm.openTaskId.value = id
+                        tab = Tab.TASKS
+                    }
+                }
+            },
+            onDoneOpenContact = { id ->
+                vm.pages.clear()
+                vm.openTaskId.value = null
+                tab = Tab.PEOPLE
+                vm.people.openContact(id)
+            },
+        )
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 70.dp))
 

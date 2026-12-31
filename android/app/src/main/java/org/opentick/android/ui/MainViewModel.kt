@@ -70,7 +70,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -101,6 +101,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val habits = org.opentick.android.ui.habits.HabitsStore(ot.api, prefs, viewModelScope)
     /** Contacts, groups and tags (online only). */
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
+    /** Shared WebView host and import state machine for LinkedIn profiles. */
+    val linkedinHost = org.opentick.android.linkedin.LinkedinWebHost(app)
+    val linkedin = org.opentick.android.ui.people.LinkedinImportStore(
+        reader = linkedinHost,
+        backend = org.opentick.android.ui.people.ApiLinkedinBackend(ot.api),
+        prefs = prefs,
+        scope = viewModelScope,
+        pendingFile = java.io.File(app.filesDir, "linkedin-pending.json"),
+        isOnline = {
+            val cm = app.getSystemService(ConnectivityManager::class.java)
+            cm?.activeNetwork != null
+        },
+        onContactSaved = { id, photoSaved -> people.onLinkedinSaved(id, photoSaved) },
+        onCsvImported = { people.load() },
+    )
 
     val data: StateFlow<Data> = combine(repo.allProjects, repo.allLabels, repo.allTasks) { p, l, t -> Data(p, l, t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Data())
@@ -158,6 +173,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
         runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
+        linkedinHost.destroyWebView()
     }
 
     fun sync() = viewModelScope.launch { repo.sync() }
@@ -557,6 +573,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() = viewModelScope.launch {
+        linkedin.disconnect()
         auth.signOut()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)

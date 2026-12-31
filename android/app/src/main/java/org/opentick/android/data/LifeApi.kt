@@ -186,3 +186,43 @@ data class ApiContact(
         updated = updated,
     )
 }
+
+@Serializable
+data class ApiLinkedinMatch(
+    @SerialName("contact_id") val contactId: Long = 0,
+    val name: String = "",
+    @SerialName("linkedin_url") val linkedinUrl: String = "",
+    @SerialName("has_experience") val hasExperience: Boolean = false,
+    @SerialName("has_education") val hasEducation: Boolean = false,
+)
+
+@Serializable
+data class ApiLinkedinOutcome(
+    @SerialName("contact_id") val contactId: Long = 0,
+    val created: Boolean = false,
+    val status: String = "",
+    val experiences: Int = 0,
+    val educations: Int = 0,
+    @SerialName("experiences_written") val experiencesWritten: Boolean = false,
+    @SerialName("educations_written") val educationsWritten: Boolean = false,
+    @SerialName("photo_saved") val photoSaved: Boolean = false,
+)
+
+@Serializable
+data class ApiLinkedinPreview(
+    val previous: ApiContact? = null,
+    val contact: ApiContact = ApiContact(),
+    val outcome: ApiLinkedinOutcome = ApiLinkedinOutcome(),
+)
+
+@Serializable
+data class ApiLinkedinQueue(
+    val total: Int = 0,
+)
+
+@Serializable
+data class ApiLinkedinCsvResult(
+    val created: Int = 0,
+    val updated: Int = 0,
+    val skipped: Int = 0,
+)

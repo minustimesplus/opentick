@@ -1220,6 +1220,62 @@ func GetBrightDataTargets(s *xorm.Session, userID int64, onlyMissing bool) ([]st
 	return urls, nil
 }
 
+// LinkedinPreviewResult reports what saving a LinkedIn profile would produce,
+// without committing any changes to the database.
+type LinkedinPreviewResult struct {
+	Previous *Contact              `json:"previous" doc:"The existing contact before merging, or null when a new contact would be created."`
+	Contact  *Contact              `json:"contact" doc:"The resulting contact after applying the merge rules."`
+	Outcome  *LinkedinApplyOutcome `json:"outcome" doc:"Summary of what applying the profile would change."`
+}
+
+// PreviewLinkedinBrowserProfile computes the merged contact inside the caller's
+// open transaction without recording status or downloading a photo. The caller
+// must roll back s after this returns.
+func PreviewLinkedinBrowserProfile(s *xorm.Session, a web.Auth, payload map[string]any, create bool) (*LinkedinPreviewResult, error) {
+	if _, isShareAuth := a.(*LinkSharing); isShareAuth {
+		return nil, ErrGenericForbidden{}
+	}
+	profile, err := LinkedinProfileFromBrowser(payload)
+	if err != nil {
+		return nil, err
+	}
+	var previous *Contact
+	existing, err := FindContactByLinkedinURL(s, a.GetID(), profile.LinkedinURL)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if err := existing.loadRelations(s); err != nil {
+			return nil, err
+		}
+		previous = existing
+	}
+	out, err := ApplyLinkedinProfile(s, a.GetID(), profile, ContactSourceLinkedin, create)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, ErrContactNotInContacts{URL: profile.LinkedinURL}
+	}
+	after := &Contact{ID: out.ContactID}
+	has, err := s.ID(out.ContactID).Get(after)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, ErrContactDoesNotExist{ID: out.ContactID}
+	}
+	after.present()
+	if err := after.loadRelations(s); err != nil {
+		return nil, err
+	}
+	return &LinkedinPreviewResult{
+		Previous: previous,
+		Contact:  after,
+		Outcome:  out,
+	}, nil
+}
+
 // SaveLinkedinBrowserProfile merges a profile sent by the browser extension
 // and records the outcome. create adds the person when they are no contact yet.
 func SaveLinkedinBrowserProfile(s *xorm.Session, a web.Auth, payload map[string]any, create bool) (*LinkedinApplyOutcome, error) {

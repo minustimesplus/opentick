@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.rounded.Add
@@ -144,6 +145,7 @@ fun SettingsScreen(vm: MainViewModel, onSignIn: () -> Unit) {
             SettingsRow(Icons.Filled.MusicNote, Accent, "Sounds & Notifications") { vm.open(Page.NOTIFICATIONS) }
             SettingsRow(Icons.Filled.Timer, Accent, "Pomodoro") { vm.open(Page.POMO_SETTINGS) }
             SettingsRow(Icons.AutoMirrored.Filled.FormatListBulleted, Accent, "General") { vm.open(Page.GENERAL) }
+            SettingsRow(Icons.Filled.People, Accent, "People & LinkedIn") { vm.open(Page.PEOPLE_SETTINGS) }
         }
         SettingsCard {
             SettingsRow(Icons.Filled.CloudSync, Green, if (mode == AccountMode.SERVER) "Account & Sync" else "Sign In & Sync") {

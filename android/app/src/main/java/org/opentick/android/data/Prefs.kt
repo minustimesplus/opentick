@@ -173,6 +173,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("ignored_phone_matches", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("ignored_phone_matches", v).apply()
 
+    /** A shared LinkedIn profile URL waiting for login or 2FA restoration. */
+    var pendingLinkedinUrl: String?
+        get() = sp.getString("pending_linkedin_url", null)
+        set(v) = sp.edit().putString("pending_linkedin_url", v).apply()
+
     /** Ids of reminder alarms currently scheduled, so they can be cancelled. */
     var scheduledReminders: Set<String>
         get() = sp.getStringSet("scheduled_reminders", emptySet()) ?: emptySet()
@@ -189,7 +194,7 @@ class Prefs(context: Context) {
             .remove("server_url").remove("access_token").remove("refresh_token")
             .remove("username").remove("display_name").remove("last_sync")
             .remove("views").remove("views_snapshot").remove("hidden_calendars")
-            .remove("ignored_phone_matches")
+            .remove("ignored_phone_matches").remove("pending_linkedin_url")
             .apply()
         _views.value = Views()
         _hiddenCalendars.value = emptySet()

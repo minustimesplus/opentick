@@ -388,22 +388,22 @@ class Api(private val prefs: Prefs) {
 
     // ─── Authenticated ─────────────────────────────────────────────────
 
-    private fun send(method: String, path: String, body: JsonElement?, merge: Boolean): String {
+    private fun send(method: String, path: String, body: JsonElement?, merge: Boolean, client: OkHttpClient = http): String {
         val rb = body?.toString()?.toRequestBody(if (merge) mergeType else jsonType)
-        return String(sendRaw(method, path, rb), Charsets.UTF_8)
+        return String(sendRaw(method, path, rb, client), Charsets.UTF_8)
     }
 
     /** Sends any body (JSON, multipart) and returns the raw response bytes, refreshing the session on 401. */
-    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?): ByteArray {
+    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?, client: OkHttpClient = http): ByteArray {
         var token = prefs.accessToken ?: throw AuthExpiredException()
         if (tokenExpiresSoon(token) && prefs.refreshToken != null) {
             if (refresh(token)) token = prefs.accessToken!!
         }
-        var res = execute(method, path, body, token)
+        var res = execute(method, path, body, token, client)
         if (res.code == 401) {
             res.close()
             if (!refresh(token)) throw AuthExpiredException()
-            res = execute(method, path, body, prefs.accessToken!!)
+            res = execute(method, path, body, prefs.accessToken!!, client)
             if (res.code == 401) {
                 res.close()
                 throw AuthExpiredException()
@@ -416,14 +416,14 @@ class Api(private val prefs: Prefs) {
         }
     }
 
-    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String): Response {
+    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String, client: OkHttpClient = http): Response {
         val rb = body ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody(null) else null
         val req = Request.Builder().url(base() + path)
             .method(method, rb)
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .build()
-        return http.newCall(req).execute()
+        return client.newCall(req).execute()
     }
 
     private fun errorMessage(text: String, code: Int): String = runCatching {
@@ -737,6 +737,41 @@ class Api(private val prefs: Prefs) {
 
     fun deleteContactTag(id: Long) {
         send("DELETE", "/contact-tags/$id", null, false)
+    }
+
+    // ─── LinkedIn import (People, online only) ─────────────────────────
+
+    /** Finds an existing contact by LinkedIn URL (trying decoded & encoded spellings), or null on 404. */
+    fun linkedinLookup(url: String): ApiLinkedinMatch? {
+        for (candidate in org.opentick.android.linkedin.LinkedinUrl.lookupCandidates(url)) {
+            val encoded = java.net.URLEncoder.encode(candidate, "UTF-8")
+            try {
+                return json.decodeFromString(send("GET", "/contacts/linkedin/lookup?url=$encoded", null, false))
+            } catch (e: ApiException) {
+                if (e.status != 404) throw e
+            }
+        }
+        return null
+    }
+
+    /** Previews merging a read LinkedIn profile without writing to the database. */
+    fun linkedinPreview(body: JsonObject): ApiLinkedinPreview =
+        json.decodeFromString(send("POST", "/contacts/linkedin/profiles/preview", body, false))
+
+    /** Saves a read LinkedIn profile into a matching (or newly created) contact. */
+    fun linkedinSave(body: JsonObject): ApiLinkedinOutcome =
+        json.decodeFromString(send("POST", "/contacts/linkedin/profiles", body, false))
+
+    /** Returns how many contacts still lack experience or education. */
+    fun linkedinQueue(): ApiLinkedinQueue =
+        json.decodeFromString(send("GET", "/contacts/linkedin/queue?limit=1", null, false))
+
+    /** Imports a LinkedIn Connections.csv export (uses a longer read timeout for large files). */
+    fun importLinkedinCsv(csv: String): ApiLinkedinCsvResult {
+        val longClient = http.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
+        return json.decodeFromString(
+            send("POST", "/contacts/import/linkedin-csv", buildJsonObject { put("csv", csv) }, false, longClient),
+        )
     }
 
     // ─── AI agents (Settings > AI features on the web) ─────────────────

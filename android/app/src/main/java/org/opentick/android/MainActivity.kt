@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import org.opentick.android.data.AccountMode
+import org.opentick.android.linkedin.LinkedinUrl
 import org.opentick.android.ui.MainScreen
 import org.opentick.android.ui.MainViewModel
 import org.opentick.android.ui.Tab
@@ -68,6 +69,18 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
+            val linkedinProfile = LinkedinUrl.extractSharedProfileUrl(text)
+            if (linkedinProfile != null) {
+                if (vm.prefs.mode.value == AccountMode.NONE) {
+                    vm.prefs.pendingLinkedinUrl = linkedinProfile
+                } else {
+                    vm.openTaskId.value = null
+                    vm.pages.clear()
+                    requestTab(Tab.PEOPLE)
+                    vm.linkedin.startImport(linkedinProfile, sharedText = text)
+                }
+                return
+            }
             if (!text.isNullOrBlank() && vm.prefs.mode.value != AccountMode.NONE) {
                 lifecycleScope.launch {
                     val title = subject?.takeIf { it.isNotBlank() } ?: text.lineSequence().first().take(200)
