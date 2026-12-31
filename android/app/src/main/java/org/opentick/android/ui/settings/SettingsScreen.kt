@@ -436,6 +436,15 @@ fun GeneralSettings(vm: MainViewModel) {
             "Shared with the web and desktop apps. Saved filters are set there.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
+        if (vm.prefs.mode.collectAsState().value == AccountMode.SERVER) {
+            var voiceSend by remember { mutableStateOf(vm.prefs.voiceSendTasks) }
+            Label("Voice input")
+            SettingsCard {
+                SwitchRow("Add dictated tasks automatically", "When off, the transcript stays in the field so you can edit it first.", voiceSend) {
+                    voiceSend = it; vm.prefs.voiceSendTasks = it
+                }
+            }
+        }
     }
 }
 

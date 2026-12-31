@@ -10,7 +10,7 @@ import {t, type MessageKey} from '@/lib/i18n'
 // With a taskId, pasted (and dropped) images upload as attachments of that task
 // and are embedded inline as `![name](attachment:<id>)`, as in TickTick.
 const props = defineProps<{modelValue: string, placeholder?: string, taskId?: number}>()
-const emit = defineEmits<{'update:modelValue': [v: string], focus: [], blur: []}>()
+const emit = defineEmits<{'update:modelValue': [v: string], focus: [], blur: [], dictated: []}>()
 const data = useData()
 
 const el = ref<HTMLTextAreaElement | null>(null)
@@ -346,7 +346,7 @@ function onInput(e: Event) {
 
 <template>
 	<div class="md-editor">
-		<VoiceInput :target="el" :key="taskId" class="note-mic" @edit="focus" />
+		<VoiceInput :target="el" :key="taskId" class="note-mic" @edit="focus" @done="emit('dictated')" />
 		<!-- eslint-disable-next-line vue/no-v-html -->
 		<div v-if="showPreview" ref="previewEl" class="md-preview" tabindex="0" @click="onPreviewClick" @focus="focus" v-html="html" />
 		<textarea

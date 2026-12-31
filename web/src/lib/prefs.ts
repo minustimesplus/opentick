@@ -86,6 +86,9 @@ export interface Prefs {
 	aiModel: string
 	/** Who answers in the chat when both are set up; empty is Hermes. */
 	aiChatWith: '' | 'hermes' | 'gemini'
+	/** Send a chat message, or add the new task, as soon as its dictation is transcribed. */
+	voiceSendAi: boolean
+	voiceSendTasks: boolean
 	/** Plan my day: the hours to plan in (minutes since midnight) and the pause between tasks. */
 	planStart: number
 	planEnd: number
@@ -214,6 +217,8 @@ const defaults: Prefs = {
 	matrixOrder: {},
 	aiModel: '',
 	aiChatWith: '',
+	voiceSendAi: true,
+	voiceSendTasks: true,
 	planStart: 9 * 60,
 	planEnd: 18 * 60,
 	planGap: 0,

@@ -87,6 +87,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("reminders", true)
         set(v) = sp.edit().putBoolean("reminders", v).apply()
 
+    /** Add a new task as soon as its dictation is transcribed (Settings → General). */
+    var voiceSendTasks: Boolean
+        get() = sp.getBoolean("voice_send_tasks", true)
+        set(v) = sp.edit().putBoolean("voice_send_tasks", v).apply()
+
     var focusMinutes: Int
         get() = sp.getInt("focus_minutes", 25)
         set(v) = sp.edit().putInt("focus_minutes", v).apply()

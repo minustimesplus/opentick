@@ -105,6 +105,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SubdirectoryArrowLeft
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import org.opentick.android.util.isOverdue
 
 /** The server-only parts of a task that open from the ⋮ menu instead of crowding the page. */
@@ -309,28 +310,30 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             )
+            var titleFocused by remember { mutableStateOf(false) }
             val titleField = rememberVoiceField(title ?: t.title) { title = it.replace("\n", " ") }
             TextField(
                 value = titleField.value,
                 onValueChange = titleField::update,
-                trailingIcon = { VoiceButton(titleField) },
+                trailingIcon = { VoiceButton(titleField, titleFocused) },
                 textStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (t.done) extra.textTertiary else MaterialTheme.colorScheme.onBackground),
                 placeholder = { Text("What would you like to do?", fontSize = 20.sp) },
                 colors = plain,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { titleFocused = it.isFocused },
             )
             val text = desc ?: t.description
             if (editingDesc || text.isBlank()) {
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                var notesFocused by remember { mutableStateOf(false) }
                 val notes = rememberVoiceField(text) { desc = it }
                 TextField(
                     value = notes.value,
                     onValueChange = notes::update,
-                    trailingIcon = { VoiceButton(notes) },
+                    trailingIcon = { VoiceButton(notes, notesFocused) },
                     placeholder = { Text("Description", color = extra.textTertiary) },
                     colors = plain,
                     textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, lineHeight = 22.sp),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { notesFocused = it.isFocused },
                     minLines = 4,
                 )
                 LaunchedEffect(editingDesc) { if (editingDesc) runCatching { focus.requestFocus() } }
