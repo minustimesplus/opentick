@@ -9,7 +9,7 @@ import SettingSelect from '@/components/settings/SettingSelect.vue'
 import TaskChip from '@/components/TaskChip.vue'
 import TaskRow from '@/components/TaskRow.vue'
 import {shownText} from '@/lib/ai/hermes'
-import {readReply} from '@/lib/ai/mentions'
+import {readLinks, readReply} from '@/lib/ai/mentions'
 import {fmtRelativeDay, fmtTime, getSchedule, type Schedule} from '@/lib/dates'
 import {prefs} from '@/lib/prefs'
 import type {AgentChat, Task} from '@/api/types'
@@ -204,12 +204,24 @@ async function apply(m: ChatMessage) {
 				</div>
 
 				<div v-for="(m, i) in ai.messages" :key="i" class="msg" :class="m.role">
-					<p v-if="m.role === 'user'">{{ m.text }}</p>
+					<p v-if="m.role === 'user'"><template v-for="(part, n) in readLinks(m.text)" :key="n"><template
+						v-if="typeof part === 'string'"
+					>{{ part }}</template><a
+						v-else
+						:href="part.href"
+						target="_blank"
+						rel="noopener noreferrer"
+					>{{ part.label }}</a></template></p>
 					<ApprovalCard v-for="a in m.answer?.approvals" :key="a.id" :approval="a" />
 					<template v-for="(b, k) in replies[i]" :key="k">
 						<p v-if="b.type === 'text'"><template v-for="(part, n) in b.parts" :key="n"><template
 							v-if="typeof part === 'string'"
-						>{{ part }}</template><TaskChip
+						>{{ part }}</template><a
+							v-else-if="'href' in part"
+							:href="part.href"
+							target="_blank"
+							rel="noopener noreferrer"
+						>{{ part.label }}</a><TaskChip
 							v-else-if="data.tasks.has(part.id)"
 							:task="data.tasks.get(part.id)!"
 						/><template v-else>{{ part.title }}</template></template></p>
@@ -429,6 +441,16 @@ h1 {
 	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+.msg a {
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.msg a:hover {
+	opacity: 0.85;
 }
 
 .msg.user {
