@@ -43,13 +43,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.opentick.android.OpenTickApp
 import org.opentick.android.data.LabelEntity
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.ui.theme.Accent
@@ -113,6 +116,13 @@ fun QuickAddSheet(
         desc = ""
     }
 
+    var titleFocused by remember { mutableStateOf(false) }
+    var descFocused by remember { mutableStateOf(false) }
+    val prefs = (LocalContext.current.applicationContext as OpenTickApp).prefs
+    fun dictated() {
+        if (prefs.voiceSendTasks) submit()
+    }
+
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     ModalBottomSheet(
@@ -130,13 +140,13 @@ fun QuickAddSheet(
                     if (text.isEmpty()) Text("What would you like to do?", fontSize = 17.sp, color = p.textTertiary)
                     BasicTextField(
                         value = textField.value, onValueChange = textField::update, textStyle = fieldStyle, cursorBrush = SolidColor(Accent),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { titleFocused = it.isFocused },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { submit() }),
                         maxLines = 4,
                     )
                 }
-                VoiceButton(textField)
+                VoiceButton(textField, titleFocused, ::dictated)
             }
             val descField = rememberVoiceField(desc) { desc = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,10 +154,10 @@ fun QuickAddSheet(
                     if (desc.isEmpty()) Text("Description", fontSize = 14.sp, color = p.textTertiary)
                     BasicTextField(
                         value = descField.value, onValueChange = descField::update, textStyle = TextStyle(fontSize = 14.sp, color = p.textSecondary),
-                        cursorBrush = SolidColor(Accent), modifier = Modifier.fillMaxWidth(), maxLines = 4,
+                        cursorBrush = SolidColor(Accent), modifier = Modifier.fillMaxWidth().onFocusChanged { descFocused = it.isFocused }, maxLines = 4,
                     )
                 }
-                VoiceButton(descField)
+                VoiceButton(descField, descFocused, ::dictated)
             }
             val chips = buildList {
                 (tags + parsed?.labels.orEmpty()).distinct().forEach { add("#$it" to Accent) }

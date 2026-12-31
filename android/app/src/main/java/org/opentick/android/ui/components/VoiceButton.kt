@@ -98,11 +98,16 @@ private class Clip(context: Context) {
     }
 }
 
+/**
+ * Dictates into [field]. Only the focused field shows its microphone, but the
+ * button stays composed so losing focus can't drop a recording.
+ */
 @Composable
-internal fun VoiceButton(field: VoiceField) {
+internal fun VoiceButton(field: VoiceField, focused: Boolean, onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenTickApp
     if (app.prefs.mode.collectAsState().value != AccountMode.SERVER) return
+    val done by rememberUpdatedState(onDone)
     var clip by remember { mutableStateOf<Clip?>(null) }
     var ready by remember { mutableStateOf<ByteArray?>(null) }
     var audio by remember { mutableStateOf<ByteArray?>(null) }
@@ -135,7 +140,8 @@ internal fun VoiceButton(field: VoiceField) {
             micError()
         }
     }
-    IconButton(onClick = { permission.launch(Manifest.permission.RECORD_AUDIO) }) {
+    // The empty space keeps the text from moving when the focus does.
+    if (!focused) Spacer(Modifier.size(48.dp)) else IconButton(onClick = { permission.launch(Manifest.permission.RECORD_AUDIO) }) {
         Icon(Icons.Outlined.Mic, stringResource(R.string.dictate), modifier = Modifier.size(20.dp))
     }
     LaunchedEffect(clip) {
@@ -156,6 +162,7 @@ internal fun VoiceButton(field: VoiceField) {
         try {
             val text = withContext(Dispatchers.IO) { app.api.transcribe(bytes) }
             field.insert(text)
+            done()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

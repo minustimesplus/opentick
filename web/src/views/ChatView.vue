@@ -269,16 +269,16 @@ async function apply(m: ChatMessage) {
 		</div>
 
 		<form class="col compose" @submit.prevent="send()">
-			<VoiceInput :target="inputEl" />
 			<textarea
 				ref="inputEl"
 				v-model="text"
-				rows="2"
+				rows="1"
 				maxlength="4000"
 				:placeholder="t('chatPlaceholder')"
 				:aria-label="t('chatPlaceholder')"
 				@keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
 			/>
+			<VoiceInput :target="inputEl" @done="prefs.voiceSendAi && send()" />
 			<button
 				v-if="ai.answering && ai.runId"
 				type="button"
@@ -535,7 +535,7 @@ h1 {
 .compose {
 	display: flex;
 	align-items: flex-end;
-	gap: 8px;
+	gap: 6px;
 	width: calc(100% - 40px);
 	margin-bottom: 18px;
 	padding: 8px 8px 8px 12px;
@@ -554,12 +554,21 @@ h1 {
 	outline: 0;
 	background: none;
 	resize: none;
+	/* One line, as tall as the buttons, that grows with the text. */
+	field-sizing: content;
+	max-height: 200px;
+	padding: 5px 0;
+	line-height: 22px;
 }
 
 .send {
 	display: flex;
-	padding: 6px;
-	border-radius: 8px;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
 	background: var(--accent);
 	color: #fff;
 }

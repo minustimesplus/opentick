@@ -7,6 +7,7 @@ import DatePicker from './DatePicker.vue'
 import PriorityMenu from './PriorityMenu.vue'
 import ListPicker from './ListPicker.vue'
 import MarkdownEditor from './MarkdownEditor.vue'
+import {prefs} from '@/lib/prefs'
 import type {Task} from '@/api/types'
 import {useData, type TaskPatch} from '@/stores/data'
 import {parsedDates, parseQuickAdd} from '@/lib/parse'
@@ -85,6 +86,11 @@ async function save() {
 	if (created) emit('created', created.id)
 }
 
+// Without a title there is no task to add yet.
+function dictated() {
+	if (prefs.voiceSendTasks && title.value.trim()) save()
+}
+
 function onClose() {
 	// Clicking away keeps what was typed, like TickTick.
 	if (pop.value) return
@@ -104,7 +110,7 @@ function onClose() {
 				</button>
 			</header>
 			<div class="tcp-body">
-				<VoiceInput :target="titleEl" class="title-mic" />
+				<VoiceInput :target="titleEl" class="title-mic" @done="dictated" />
 				<input
 					ref="titleEl"
 					v-model="title"
@@ -113,7 +119,7 @@ function onClose() {
 					:placeholder="t('titlePlaceholder')"
 					@keydown.enter.prevent="save"
 				>
-				<MarkdownEditor v-model="description" class="tcp-desc" :placeholder="t('descriptionPlaceholder')" />
+				<MarkdownEditor v-model="description" class="tcp-desc" :placeholder="t('descriptionPlaceholder')" @dictated="dictated" />
 			</div>
 			<footer class="tcp-foot">
 				<button ref="listEl" class="tcp-list" @click="pop = 'list'">

@@ -3,6 +3,10 @@ import {prefs} from './prefs'
 
 const en = {
 	dictate: 'Dictate',
+	voiceInput: 'Voice input',
+	voiceSendAi: 'Send dictated chat messages automatically',
+	voiceSendTasks: 'Add dictated tasks automatically',
+	voiceSendDesc: 'When off, the transcript stays in the field so you can edit it first.',
 	voiceStarting: 'Waiting for microphone…',
 	voiceSending: 'Transcribing…',
 	voiceFinish: 'Finish and transcribe',

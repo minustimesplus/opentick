@@ -147,6 +147,7 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 			server.decision = body.approve
 			return route.fulfill({status: 204})
 		}
+		if (call === 'POST /voice/transcribe') return json({text: 'Remind me to buy milk'})
 		if (call === 'GET /agents/chat/sessions') {
 			return json({
 				items: [{
@@ -289,4 +290,35 @@ test('shows a conversation Hermes started', async ({page}) => {
 	await page.getByRole('button', {name: 'Weekend in Hamburg'}).click()
 	await expect(page.getByText('Take the harbour ferry.')).toBeVisible()
 	await expect(chatLink(page).getByRole('status')).toHaveCount(0)
+})
+
+/** Dictates into the field next to the microphone, with a made-up recorder. */
+async function dictate(page: Page) {
+	await page.evaluate(() => {
+		navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
+	})
+	await page.getByRole('button', {name: 'Dictate'}).click()
+	await page.getByRole('button', {name: 'Finish and transcribe'}).click()
+}
+
+test('sends a dictated message right away', async ({page}) => {
+	const server = await signIn(page, 'connected')
+	await chatLink(page).click()
+	await dictate(page)
+	await expect.poll(() => server.sent[0]).toMatchObject({message: 'Remind me to buy milk'})
+	await expect(page.getByPlaceholder('Ask about your tasks')).toHaveValue('')
+})
+
+test('keeps a dictated message in the field when sending is turned off', async ({page}) => {
+	const server = await signIn(page, 'connected')
+	await page.locator('body').press('g')
+	await page.locator('body').press('s')
+	const dialog = page.getByRole('dialog', {name: 'Settings'})
+	await dialog.locator('.nav-item').filter({hasText: 'More'}).click()
+	await dialog.locator('.s-row').filter({hasText: 'Send dictated chat messages'}).getByRole('switch').click()
+	await page.keyboard.press('Escape')
+	await chatLink(page).click()
+	await dictate(page)
+	await expect(page.getByPlaceholder('Ask about your tasks')).toHaveValue('Remind me to buy milk')
+	expect(server.sent).toHaveLength(0)
 })

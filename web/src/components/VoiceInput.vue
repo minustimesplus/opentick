@@ -6,7 +6,7 @@ import {isLocal} from '@/lib/localMode'
 import {t} from '@/lib/i18n'
 
 const props = defineProps<{target: HTMLInputElement | HTMLTextAreaElement | null}>()
-const emit = defineEmits<{edit: []}>()
+const emit = defineEmits<{edit: [], done: []}>()
 const dialog = ref<HTMLDialogElement>()
 const phase = ref<'starting' | 'recording' | 'ready' | 'sending' | 'error'>('starting')
 const seconds = ref(0)
@@ -98,6 +98,7 @@ async function start() {
 				field.focus()
 				field.setRangeText(insert, start, end, 'end')
 				field.dispatchEvent(new Event('input', {bubbles: true}))
+				emit('done')
 			} catch (e) {
 				if (!signal.aborted) fail(e instanceof ApiError ? e.message : t('voiceError'))
 			}
