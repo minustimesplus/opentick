@@ -178,7 +178,7 @@ fun TaskRowContent(
                 task.title.ifBlank { "Untitled" },
                 fontSize = 16.sp,
                 color = if (task.done) p.textTertiary else p.text,
-                textDecoration = if (task.done && task.wontDo) TextDecoration.LineThrough else null,
+                textDecoration = if (task.done && (task.wontDo || p.completedStrike)) TextDecoration.LineThrough else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

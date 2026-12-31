@@ -209,6 +209,11 @@ fun openTab(context: Context, tab: String, add: Boolean = false, habit: Long? = 
         if (habit != null) putExtra(MainActivity.EXTRA_OPEN_HABIT, habit)
     })
 
+fun openPage(context: Context, page: String): Action =
+    actionStartActivity(appIntent(context, "page/$page") {
+        putExtra(MainActivity.EXTRA_OPEN_PAGE, page)
+    })
+
 /** The widget's settings: list, theme and opacity. */
 suspend fun openSettings(context: Context, id: GlanceId): Action {
     val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)

@@ -62,6 +62,7 @@ fun tasksFor(sel: ListSel, d: Data, me: String = "", filterIds: Set<Long>? = nul
             SmartList.INBOX -> d.tasks.filter { it.projectId == d.inbox?.id }
             SmartList.ALL -> d.tasks
             SmartList.ASSIGNED -> if (me.isBlank()) emptyList() else d.tasks.filter { t -> t.assignees.isNotBlank() && parseAssignees(t.assignees).any { it.username == me } }
+            SmartList.SUMMARY -> d.tasks
             SmartList.COMPLETED -> d.tasks.filter { it.done && !it.wontDo }.sortedByDescending { it.doneAt ?: 0 }
             SmartList.WONT_DO -> d.tasks.filter { it.done && it.wontDo }.sortedByDescending { it.doneAt ?: 0 }
         }

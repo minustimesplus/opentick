@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Work
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -131,6 +132,12 @@ fun ContactDetail(vm: MainViewModel, id: Long) {
     val name = c?.name ?: row?.name ?: ""
     Column(Modifier.fillMaxSize()) {
         PageHeader(name.ifBlank { "Contact" }, onBack = store::closeContact, actions = {
+            val liUrl = c?.linkedinUrl?.trim().orEmpty()
+            if (liUrl.isNotBlank()) {
+                IconButton(onClick = { vm.linkedin.startImport(liUrl, storedUrl = liUrl) }) {
+                    Icon(Icons.Rounded.Refresh, "Refresh from LinkedIn", tint = p.icon)
+                }
+            }
             IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete contact", tint = p.icon) }
         })
         if (c == null) {

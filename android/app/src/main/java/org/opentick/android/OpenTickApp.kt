@@ -21,6 +21,8 @@ import org.opentick.android.reminders.Reminders
 import org.opentick.android.sync.SyncWorker
 import org.opentick.android.update.UpdateWorker
 import org.opentick.android.update.Updater
+import org.opentick.android.widget.CountdownsWidgetStore
+import org.opentick.android.widget.FocusWidgetStore
 import org.opentick.android.widget.HabitsWidgetStore
 import org.opentick.android.widget.Widgets
 
@@ -34,6 +36,8 @@ class OpenTickApp : Application(), Configuration.Provider {
     lateinit var updater: Updater
     /** What the habit widgets show (habits live on the server). */
     val habitWidgets by lazy { HabitsWidgetStore(this) }
+    val countdownWidgets by lazy { CountdownsWidgetStore(this) }
+    val focusWidgets by lazy { FocusWidgetStore(this) }
     val scope = CoroutineScope(SupervisorJob())
 
     override val workManagerConfiguration: Configuration
@@ -71,7 +75,11 @@ class OpenTickApp : Application(), Configuration.Provider {
         }
         scope.launch {
             prefs.mode.collect { mode ->
-                if (mode != AccountMode.SERVER) habitWidgets.clear()
+                if (mode != AccountMode.SERVER) {
+                    habitWidgets.clear()
+                    countdownWidgets.clear()
+                }
+                if (mode == AccountMode.NONE) focusWidgets.clear()
                 Widgets.updateAll(this@OpenTickApp)
             }
         }

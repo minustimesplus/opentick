@@ -54,6 +54,18 @@ func RegisterContactLinkedinRoutes(api huma.API) {
 	}, contactsLinkedinSaveProfile)
 
 	Register(api, huma.Operation{
+		OperationID: "contacts-linkedin-profile-preview",
+		Summary:     "Preview merging a LinkedIn profile without saving",
+		Description: "Applies the same parsing and merge rules as saving a LinkedIn profile inside a rolled-back transaction, returning the existing contact (if any) alongside the resulting merged contact. " +
+			"Never writes to the database, never downloads a photo, and never records a queue status. With create, previews adding a new contact; without it, 404 means nobody in the contacts has that URL.",
+		Method:        http.MethodPost,
+		Path:          "/contacts/linkedin/profiles/preview",
+		Tags:          tags,
+		DefaultStatus: http.StatusOK,
+		MaxBodyBytes:  4 * 1024 * 1024,
+	}, contactsLinkedinPreviewProfile)
+
+	Register(api, huma.Operation{
 		OperationID: "contacts-linkedin-failure-record",
 		Summary:     "Record that a LinkedIn profile could not be read",
 		Description: "Notes a failed read for the contact with that profile URL. unavailable marks a profile that will never load (deleted, private, not a profile) and removes it from the queue for good; " +
@@ -144,6 +156,33 @@ func (p *linkedinBrowserProfile) toMap() (map[string]any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+type linkedinPreviewBody struct {
+	Body *models.LinkedinPreviewResult
+}
+
+func contactsLinkedinPreviewProfile(ctx context.Context, in *struct {
+	Body linkedinBrowserProfile
+}) (*linkedinPreviewBody, error) {
+	a, err := authFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := in.Body.toMap()
+	if err != nil {
+		return nil, err
+	}
+	s := db.NewSession()
+	defer func() {
+		_ = s.Rollback()
+		s.Close()
+	}()
+	res, err := models.PreviewLinkedinBrowserProfile(s, a, payload, in.Body.Create)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &linkedinPreviewBody{Body: res}, nil
 }
 
 type linkedinSaveResult struct {

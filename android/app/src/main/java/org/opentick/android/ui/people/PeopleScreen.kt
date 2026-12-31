@@ -66,7 +66,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.TextStyle
+import org.opentick.android.linkedin.LinkedinUrl
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,7 +135,10 @@ private fun PeopleList(vm: MainViewModel) {
     val sort by store.sort.collectAsState()
     val filter by store.filter.collectAsState()
     var sortMenu by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var importUrlSheet by remember { mutableStateOf(false) }
+    val launchCsvImport = rememberConnectionsImportLauncher(vm)
     var groupSheet by remember { mutableStateOf<Pair<Boolean, ApiContactGroup?>?>(null) }
     var tagActions by remember { mutableStateOf<ApiContactTag?>(null) }
 
@@ -158,7 +163,23 @@ private fun PeopleList(vm: MainViewModel) {
                 }
             }
             IconButton(onClick = { store.matchingPhone.value = true }) { Icon(Icons.Outlined.ContactPhone, "Numbers from phone contacts", tint = p.icon) }
-            IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.PersonAdd, "New contact", tint = p.icon) }
+            Box {
+                IconButton(onClick = { addMenu = true }) { Icon(Icons.Rounded.PersonAdd, "Add or import contact", tint = p.icon) }
+                DropdownMenu(addMenu, { addMenu = false }, containerColor = p.card) {
+                    DropdownMenuItem(
+                        text = { Text("New contact", color = p.text) },
+                        onClick = { addMenu = false; adding = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Import from LinkedIn", color = p.text) },
+                        onClick = { addMenu = false; importUrlSheet = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Import Connections.csv", color = p.text) },
+                        onClick = { addMenu = false; launchCsvImport() },
+                    )
+                }
+            }
         })
         SearchField(query) { store.query.value = it }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
@@ -188,7 +209,7 @@ private fun PeopleList(vm: MainViewModel) {
                     }
                 }
                 !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
-                contacts.isEmpty() -> EmptyState("No contacts yet", "Add one with the + above, or import your LinkedIn connections on the web.")
+                contacts.isEmpty() -> EmptyState("No contacts yet", "Add one with the + above, import a LinkedIn profile, or upload Connections.csv.")
                 shown.isEmpty() -> EmptyState("No matches", "Nobody matches this search.")
                 else -> LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                     item { Text("${shown.size} ${if (shown.size == 1) "contact" else "contacts"}", fontSize = 13.sp, color = p.textTertiary, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)) }
@@ -207,7 +228,11 @@ private fun PeopleList(vm: MainViewModel) {
         }
     }
 
-    if (adding) NewContactSheet(store) { adding = false }
+    if (adding) NewContactSheet(vm) { adding = false }
+    if (importUrlSheet) LinkedinUrlSheet(
+        onImport = { url -> importUrlSheet = false; vm.linkedin.startImport(url) },
+        onDismiss = { importUrlSheet = false },
+    )
     groupSheet?.let { (_, g) -> GroupSheet(store, g) { groupSheet = null } }
     tagActions?.let { t ->
         AlertDialog(
@@ -305,7 +330,49 @@ private val NEW_CONTACT_FIELDS = listOf("full_name", "email", "phone", "title", 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewContactSheet(store: PeopleStore, onDismiss: () -> Unit) {
+private fun LinkedinUrlSheet(onImport: (String) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalExtra.current
+    val clipboard = LocalClipboardManager.current
+    var url by remember { mutableStateOf("") }
+    val valid = LinkedinUrl.canonicalProfileUrl(url) != null
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.card) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp)) {
+            Text("Import from LinkedIn", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = p.text)
+            Text("Paste a linkedin.com/in/… profile link, or share a profile directly from the LinkedIn app.", fontSize = 13.sp, color = p.textTertiary)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("LinkedIn profile URL") },
+                placeholder = { Text("https://www.linkedin.com/in/…", color = p.textTertiary) },
+                singleLine = true,
+                colors = otFieldColors(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { url = it }
+                }) { Text("Paste", color = Accent) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Cancel", color = p.textSecondary) }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { onImport(url.trim()) },
+                    enabled = valid,
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Import") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewContactSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val store = vm.people
     val p = LocalExtra.current
     var values by remember { mutableStateOf(mapOf<String, String>()) }
     var duplicate by remember { mutableStateOf<String?>(null) }
@@ -313,10 +380,18 @@ private fun NewContactSheet(store: PeopleStore, onDismiss: () -> Unit) {
     val valid = listOf("full_name", "email", "linkedin_url").any { !values[it].isNullOrBlank() }
     fun save(allowDuplicate: Boolean) {
         saving = true
-        store.create(values, allowDuplicate, onDuplicate = { saving = false; duplicate = it }) { c ->
+        val linkedin = values["linkedin_url"]?.trim().orEmpty()
+        val withName = if (values["full_name"].isNullOrBlank() && linkedin.isNotBlank()) {
+            val guessed = LinkedinUrl.nameFromUrl(linkedin)
+            if (guessed.isNotBlank()) values + ("full_name" to guessed) else values
+        } else values
+        store.create(withName, allowDuplicate, onDuplicate = { saving = false; duplicate = it }) { c ->
             saving = false
             onDismiss()
             store.openContact(c.id)
+            if (c.linkedinUrl.isNotBlank() && LinkedinUrl.canonicalProfileUrl(c.linkedinUrl) != null && vm.linkedin.refreshConnection()) {
+                vm.linkedin.startImport(c.linkedinUrl, storedUrl = c.linkedinUrl)
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.card) {

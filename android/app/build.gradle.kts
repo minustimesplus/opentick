@@ -1,3 +1,11 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import java.util.Properties
 
 plugins {
@@ -80,6 +88,30 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+abstract class CopyLinkedinExtractor : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val source: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.file("linkedin-extract.js").get().asFile
+        target.parentFile.mkdirs()
+        source.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+
+val copyLinkedinExtractor = tasks.register<CopyLinkedinExtractor>("copyLinkedinExtractor") {
+    source.set(rootProject.layout.projectDirectory.file("../browser-extension/extract.js"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(copyLinkedinExtractor, CopyLinkedinExtractor::outputDir)
 }
 
 ksp {
