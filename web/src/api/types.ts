@@ -428,15 +428,19 @@ export interface AgentChat {
 	id: number
 	run_id: string
 	title: string
-	/** Hermes started it and the user has not opened it yet. */
+	/** The lasting conversation; the others are older ones. */
+	main?: boolean
+	/** Its id in Hermes, to link a messenger to it. */
+	hermes_session?: string
+	/** Hermes wrote on its own and the user has not opened it since. */
 	unread?: boolean
 	updated: string
 }
 
-export interface AgentChatWithMessages extends Omit<AgentChat, 'unread' | 'updated'> {
+export interface AgentChatWithMessages extends Omit<AgentChat, 'main' | 'hermes_session' | 'unread' | 'updated'> {
 	/** Whether the last message is still being answered. */
 	running: boolean
-	messages: {role: 'user' | 'assistant', text: string}[]
+	messages: {id: number, role: 'user' | 'assistant', text: string}[]
 }
 
 /** One step of an answer, see ChatEvent in pkg/modules/hermes. */

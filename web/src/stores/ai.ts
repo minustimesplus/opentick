@@ -377,7 +377,7 @@ export const useAi = defineStore('ai', () => {
 
 	// ---- Hermes ----
 
-	/** The conversation in Hermes, or 0 before its first message. */
+	/** The conversation in Hermes, or 0 until the lasting one is opened or has its first message. */
 	const chatId = ref(0)
 	/** The run writing the last answer, or '' when there is none to follow or stop. */
 	const runId = ref('')
@@ -386,6 +386,8 @@ export const useAi = defineStore('ai', () => {
 	/** Whether the chats were loaded before, so old unread ones are no news. */
 	let checked = false
 	let following: AbortController | null = null
+	/** The last message in Hermes that is shown, or -1 when that has to be found out after an answer. */
+	let lastShown = 0
 
 	const runPath = (id: string) => `/agents/chat/runs/${encodeURIComponent(id)}`
 
@@ -413,10 +415,45 @@ export const useAi = defineStore('ai', () => {
 			if (mine === conversation) chatError.value = (e as Error).message
 		} finally {
 			if (mine === conversation) {
+				lastShown = -1
 				answering.value = false
 				stopping.value = false
 			}
 		}
+	}
+
+	type PastMessage = AgentChatWithMessages['messages'][number]
+
+	const fromHermes = (m: PastMessage): ChatMessage => ({
+		role: m.role === 'user' ? 'user' : 'model',
+		text: m.text,
+		changes: [],
+		applied: false,
+	})
+
+	/** Shows what was written elsewhere since: in a messenger, on another device or by Hermes on its own. */
+	async function syncChat() {
+		if (!chatId.value || answering.value || chatError.value) return
+		const mine = conversation
+		const shown = messages.value.length
+		const past = await api<AgentChatWithMessages>('GET', `/agents/chat/sessions/${chatId.value}`)
+		if (mine !== conversation || answering.value || messages.value.length !== shown) return
+		if (past.running) return openChat(past.id)
+		const last = past.messages.at(-1)?.id ?? 0
+		if (last === lastShown) return
+		let from = past.messages.findIndex(m => m.id === lastShown) + 1
+		if (lastShown === -1) {
+			// Everything up to the user's last message here is shown, with the answer to it.
+			const asked = messages.value.filter(m => m.role === 'user').at(-1)?.text
+			from = past.messages.map(m => m.role === 'user' ? m.text : null).lastIndexOf(asked ?? '') + 1
+			while (from && past.messages[from]?.role === 'assistant') from++
+		}
+		lastShown = last
+		// Not found: the conversation was compressed, so it is shown anew.
+		if (!from) messages.value = past.messages.map(fromHermes)
+		else if (from < past.messages.length) messages.value.push(...past.messages.slice(from).map(fromHermes))
+		else return
+		data.loadAll().catch(() => {})
 	}
 
 	function addAnswer() {
@@ -498,7 +535,8 @@ export const useAi = defineStore('ai', () => {
 	}
 
 	async function loadChats() {
-		chats.value = await fetchAll<AgentChat>('/agents/chat/sessions', {}, 2)
+		const all = await fetchAll<AgentChat>('/agents/chat/sessions', {}, 2)
+		chats.value = all.sort((a, b) => Number(!!b.main) - Number(!!a.main))
 	}
 
 	const unread = computed(() => chats.value.filter(c => c.unread))
@@ -512,11 +550,38 @@ export const useAi = defineStore('ai', () => {
 		checked = true
 		if (first) return
 		for (const c of unread.value) {
-			if (!known.has(c.id)) notify('Hermes', {body: c.title, tag: `chat-${c.id}`}, () => {
+			if (!known.has(c.id)) notify('Hermes', {body: c.main ? t('chatUnread') : c.title, tag: `chat-${c.id}`}, () => {
 				openChat(c.id)
 				router.push('/chat').catch(() => {})
 			})
 		}
+	}
+
+	/** Goes on with the lasting conversation, unless one is open. */
+	async function openMainChat() {
+		if (backend.value !== 'hermes' || chatId.value || messages.value.length || answering.value) return
+		const mine = conversation
+		answering.value = true
+		try {
+			await loadChats()
+		} catch (e) {
+			if (mine === conversation) chatError.value = (e as Error).message
+		} finally {
+			if (mine === conversation) answering.value = false
+		}
+		const main = chats.value.find(c => c.main)
+		if (main && mine === conversation) await openChat(main.id)
+	}
+
+	/** Opens the chat with a task attached to the next message. */
+	function askAbout(taskId: number) {
+		prefs.aiChatWith = 'hermes'
+		router.push({
+			path: '/chat',
+			query: {
+				task: taskId,
+			},
+		}).catch(() => {})
 	}
 
 	async function openChat(id: number) {
@@ -529,12 +594,8 @@ export const useAi = defineStore('ai', () => {
 			chatId.value = past.id
 			const listed = chats.value.find(c => c.id === id)
 			if (listed) listed.unread = false
-			messages.value = past.messages.map(m => ({
-				role: m.role === 'user' ? 'user' : 'model',
-				text: m.text,
-				changes: [],
-				applied: false,
-			}))
+			messages.value = past.messages.map(fromHermes)
+			lastShown = past.messages.at(-1)?.id ?? 0
 			if (!past.running) return
 			runId.value = past.run_id
 			addAnswer()
@@ -605,6 +666,7 @@ export const useAi = defineStore('ai', () => {
 		following?.abort()
 		following = null
 		chatId.value = 0
+		lastShown = 0
 		runId.value = ''
 		stopping.value = false
 		messages.value = []
@@ -626,7 +688,7 @@ export const useAi = defineStore('ai', () => {
 		now, offset, day, plan, busy, wish, summary, planError, planning, free, plannedMinutes,
 		openPlan, setOffset, planByRules, planWithGemini, change, takeOut, putIn, acceptPlan, postponeLeft,
 		messages, answering, chatError, send, retry: respond, currentCard,
-		backend, canChat, canChoose, chatId, runId, stopping, chats, unread, decide, stopAnswer, loadChats, checkChats, openChat, deleteChat,
+		backend, canChat, canChoose, chatId, runId, stopping, chats, unread, decide, stopAnswer, loadChats, checkChats, openChat, openMainChat, askAbout, syncChat, deleteChat,
 		showCardDay, applyChanges, clearChat,
 	}
 })
