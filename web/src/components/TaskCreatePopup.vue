@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, ref} from 'vue'
 import {CalendarDays, Flag, Inbox, Menu} from 'lucide-vue-next'
 import Popover, {type Anchor} from './Popover.vue'
@@ -6,6 +7,7 @@ import DatePicker from './DatePicker.vue'
 import PriorityMenu from './PriorityMenu.vue'
 import ListPicker from './ListPicker.vue'
 import MarkdownEditor from './MarkdownEditor.vue'
+import {prefs} from '@/lib/prefs'
 import type {Task} from '@/api/types'
 import {useData, type TaskPatch} from '@/stores/data'
 import {parsedDates, parseQuickAdd} from '@/lib/parse'
@@ -31,6 +33,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{close: [], created: [number]}>()
 
 const data = useData()
+const titleEl = ref<HTMLInputElement | null>(null)
 const title = ref('')
 const description = ref('')
 const priority = ref<Level>((props.defaults?.priority as Level | undefined) ?? props.priority)
@@ -83,6 +86,11 @@ async function save() {
 	if (created) emit('created', created.id)
 }
 
+// Without a title there is no task to add yet.
+function dictated() {
+	if (prefs.voiceSendTasks && title.value.trim()) save()
+}
+
 function onClose() {
 	// Clicking away keeps what was typed, like TickTick.
 	if (pop.value) return
@@ -102,14 +110,16 @@ function onClose() {
 				</button>
 			</header>
 			<div class="tcp-body">
+				<VoiceInput :target="titleEl" class="title-mic" @done="dictated" />
 				<input
+					ref="titleEl"
 					v-model="title"
 					v-focus
 					class="tcp-title"
 					:placeholder="t('titlePlaceholder')"
 					@keydown.enter.prevent="save"
 				>
-				<MarkdownEditor v-model="description" class="tcp-desc" :placeholder="t('descriptionPlaceholder')" />
+				<MarkdownEditor v-model="description" class="tcp-desc" :placeholder="t('descriptionPlaceholder')" @dictated="dictated" />
 			</div>
 			<footer class="tcp-foot">
 				<button ref="listEl" class="tcp-list" @click="pop = 'list'">
@@ -174,6 +184,7 @@ function onClose() {
 }
 
 .tcp-body {
+	position: relative;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
@@ -182,7 +193,9 @@ function onClose() {
 	min-height: 0;
 }
 
+.title-mic { position: absolute; right: 12px; }
 .tcp-title {
+	width: calc(100% - 36px);
 	border: none;
 	outline: none;
 	background: none;

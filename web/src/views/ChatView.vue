@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
-import {useRouter} from 'vue-router'
-import {ArrowUp, CalendarCheck, History, Square, SquarePen, Trash2} from 'lucide-vue-next'
+import {useRoute, useRouter} from 'vue-router'
+import {ArrowUp, CalendarCheck, History, Square, SquarePen, Trash2, X} from 'lucide-vue-next'
 import ApprovalCard from '@/components/ApprovalCard.vue'
 import PlanCard from '@/components/PlanCard.vue'
 import Popover from '@/components/Popover.vue'
@@ -25,6 +26,7 @@ const ai = useAi()
 const data = useData()
 const calendars = useCalendars()
 const router = useRouter()
+const route = useRoute()
 
 const text = ref('')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
@@ -69,7 +71,7 @@ function openPast(id: number) {
 }
 
 async function removePast(past: AgentChat) {
-	if (!confirm(t('chatDeleteConfirm', {name: past.title}))) return
+	if (!confirm(t('chatDeleteConfirm', {name: past.main ? t('chatMain') : past.title}))) return
 	try {
 		await ai.deleteChat(past.id)
 	} catch (e) {
@@ -97,11 +99,23 @@ function toEnd() {
 
 onMounted(() => {
 	ai.loadStatus()
-	ai.checkChats().catch(() => {})
 	inputEl.value?.focus()
 	toEnd()
 })
-onBeforeUnmount(() => calendars.leave())
+
+/** The task the next message is about, see askAbout in the store. */
+const about = computed(() => ai.backend === 'hermes' ? data.tasks.get(Number(route.query.task)) : undefined)
+const dropAbout = () => router.replace({query: {}})
+
+watch(() => ai.backend, () => ai.openMainChat(), {immediate: true})
+const SYNC_EVERY = 4000
+const syncTimer = window.setInterval(() => {
+	if (!document.hidden && ai.backend === 'hermes') ai.syncChat().catch(() => {})
+}, SYNC_EVERY)
+onBeforeUnmount(() => {
+	window.clearInterval(syncTimer)
+	calendars.leave()
+})
 watch(() => ui.settings, () => ai.loadStatus())
 watch(() => [ai.messages.length, ai.answering, ai.chatError], toEnd)
 // While an answer grows, only follow it if the user has not scrolled up to read.
@@ -116,6 +130,10 @@ watch(() => {
 function send(value = text.value) {
 	if (!value.trim() || ai.answering) return
 	text.value = ''
+	if (about.value) {
+		value = `[[${about.value.id}|${about.value.title}]]\n${value}`
+		dropAbout()
+	}
 	ai.send(value)
 }
 
@@ -144,7 +162,7 @@ function name(c: ProposedChange): string {
 	return (c.taskId ? data.tasks.get(c.taskId)?.title : c.title) ?? c.title ?? ''
 }
 
-const replies = computed(() => ai.messages.map(m => m.role === 'model' && !m.plan
+const replies = computed(() => ai.messages.map(m => !m.plan
 	? readReply(m.answer ? shownText(m.answer) : m.text)
 	: []))
 
@@ -175,14 +193,14 @@ async function apply(m: ChatMessage) {
 					<p v-if="!ai.chats.length" class="detail">{{ t('chatPastNone') }}</p>
 					<div v-for="c in ai.chats" :key="c.id" class="past-row" :class="{active: c.id === ai.chatId}">
 						<button class="past-open" @click="openPast(c.id)">
-							<span class="past-title" :class="{unread: c.unread}">{{ c.title }}</span>
+							<span class="past-title" :class="{unread: c.unread}">{{ c.main ? t('chatMain') : c.title }}</span>
 							<span class="detail">{{ fmtRelativeDay(new Date(c.updated)) }}</span>
 						</button>
 						<button class="icon-btn" :title="t('delete')" :aria-label="t('delete')" @click="removePast(c)"><Trash2 :size="14" /></button>
 					</div>
 				</div>
 			</Popover>
-			<button class="icon-btn" :disabled="!ai.messages.length" :title="t('chatNew')" :aria-label="t('chatNew')" @click="ai.clearChat()"><SquarePen :size="17" /></button>
+			<button v-if="ai.backend !== 'hermes'" class="icon-btn" :disabled="!ai.messages.length" :title="t('chatNew')" :aria-label="t('chatNew')" @click="ai.clearChat()"><SquarePen :size="17" /></button>
 		</header>
 
 		<div ref="listEl" class="list">
@@ -204,12 +222,16 @@ async function apply(m: ChatMessage) {
 				</div>
 
 				<div v-for="(m, i) in ai.messages" :key="i" class="msg" :class="m.role">
-					<p v-if="m.role === 'user'">{{ m.text }}</p>
 					<ApprovalCard v-for="a in m.answer?.approvals" :key="a.id" :approval="a" />
 					<template v-for="(b, k) in replies[i]" :key="k">
 						<p v-if="b.type === 'text'"><template v-for="(part, n) in b.parts" :key="n"><template
 							v-if="typeof part === 'string'"
-						>{{ part }}</template><TaskChip
+						>{{ part }}</template><a
+							v-else-if="'href' in part"
+							:href="part.href"
+							target="_blank"
+							rel="noopener noreferrer"
+						>{{ part.label }}</a><TaskChip
 							v-else-if="data.tasks.has(part.id)"
 							:task="data.tasks.get(part.id)!"
 						/><template v-else>{{ part.title }}</template></template></p>
@@ -255,16 +277,21 @@ async function apply(m: ChatMessage) {
 			</div>
 		</div>
 
+		<div v-if="about" class="col about">
+			<TaskChip :task="about" />
+			<button class="icon-btn" :title="t('remove')" :aria-label="t('remove')" @click="dropAbout"><X :size="14" /></button>
+		</div>
 		<form class="col compose" @submit.prevent="send()">
 			<textarea
 				ref="inputEl"
 				v-model="text"
-				rows="2"
+				rows="1"
 				maxlength="4000"
 				:placeholder="t('chatPlaceholder')"
 				:aria-label="t('chatPlaceholder')"
 				@keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
 			/>
+			<VoiceInput :target="inputEl" @done="prefs.voiceSendAi && send()" />
 			<button
 				v-if="ai.answering && ai.runId"
 				type="button"
@@ -431,6 +458,16 @@ h1 {
 	overflow-wrap: anywhere;
 }
 
+.msg a {
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.msg a:hover {
+	opacity: 0.85;
+}
+
 .msg.user {
 	align-items: flex-end;
 }
@@ -508,10 +545,18 @@ h1 {
 	color: var(--accent);
 }
 
+.about {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: calc(100% - 40px);
+	margin-bottom: 8px;
+}
+
 .compose {
 	display: flex;
 	align-items: flex-end;
-	gap: 8px;
+	gap: 6px;
 	width: calc(100% - 40px);
 	margin-bottom: 18px;
 	padding: 8px 8px 8px 12px;
@@ -530,12 +575,21 @@ h1 {
 	outline: 0;
 	background: none;
 	resize: none;
+	/* One line, as tall as the buttons, that grows with the text. */
+	field-sizing: content;
+	max-height: 200px;
+	padding: 5px 0;
+	line-height: 22px;
 }
 
 .send {
 	display: flex;
-	padding: 6px;
-	border-radius: 8px;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
 	background: var(--accent);
 	color: #fff;
 }

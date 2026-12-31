@@ -4,10 +4,11 @@ import {ArrowUpToLine, Ban, Bot, CalendarPlus, ChevronRight, Copy, Flag, FolderI
 import Popover from './Popover.vue'
 import ListPicker from './ListPicker.vue'
 import DatePicker from './DatePicker.vue'
+import {useAi} from '@/stores/ai'
 import {useData} from '@/stores/data'
 import {useFocus} from '@/stores/focus'
 import type {FocusSessionType} from '@/api/types'
-import {featureOn} from '@/lib/features'
+import {featureOn, hermesOn} from '@/lib/features'
 import {AGENTS, agentName, useAgents} from '@/stores/agents'
 import {openAgentSend, ui} from '@/lib/ui'
 import {t} from '@/lib/i18n'
@@ -17,6 +18,7 @@ import {nextWeek, setTaskDay, today, togglePin, tomorrow, trashTask} from '@/lib
 
 const data = useData()
 const agents = useAgents()
+const ai = useAi()
 const task = computed(() => ui.ctx ? data.tasks.get(ui.ctx.taskId) : undefined)
 const anchor = computed(() => ui.ctx ? {x: ui.ctx.x, y: ui.ctx.y} : null)
 const moveEl = ref<HTMLElement | null>(null)
@@ -65,6 +67,11 @@ function toggleWontDo() {
 	close()
 }
 
+function askHermes() {
+	if (task.value) ai.askAbout(task.value.id)
+	close()
+}
+
 function sendToAgent(agent: typeof AGENTS[number]) {
 	const tk = task.value
 	close()
@@ -107,6 +114,7 @@ function remove() {
 			<button class="menu-item" @click="duplicate"><Copy :size="16" /> {{ t('duplicate') }}</button>
 			<template v-if="agents.enabled">
 				<div class="menu-sep" />
+				<button v-if="hermesOn" class="menu-item" @click="askHermes"><Bot :size="16" /> {{ t('chatAskHermes') }}</button>
 				<button v-for="a in AGENTS" :key="a" class="menu-item" @click="sendToAgent(a)"><Bot :size="16" /> {{ t('agentSendTo', {agent: agentName(a)}) }}</button>
 				<div class="menu-sep" />
 			</template>

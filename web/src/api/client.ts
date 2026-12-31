@@ -149,7 +149,9 @@ async function sendRaw(method: string, path: string, opts: RequestOptions): Prom
 	}
 	if (opts.auth !== false && token) headers.Authorization = `Bearer ${token}`
 	let body: BodyInit | undefined
-	if (opts.body instanceof FormData) {
+	if (opts.body instanceof Blob) {
+		body = opts.body
+	} else if (opts.body instanceof FormData) {
 		// The browser sets the multipart boundary itself.
 		body = opts.body
 	} else if (opts.body !== undefined) {
@@ -180,7 +182,8 @@ export async function api<T = unknown>(method: string, path: string, opts: Reque
 		const {localApi} = await import('./local/backend')
 		return localApi<T>(method, path, opts)
 	}
-	if (offlineEnabled()) return offlineApi<T>(method, path, opts)
+	// Never persist or replay microphone recordings from the offline queue.
+	if (offlineEnabled() && path !== '/voice/transcribe') return offlineApi<T>(method, path, opts)
 	return serverApi<T>(method, path, opts)
 }
 

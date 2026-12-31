@@ -81,6 +81,76 @@ func TestHumaContactLinkedin(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, getHTTPErrorCode(err))
 	})
 
+	t.Run("Preview profile writes nothing and respects locks", func(t *testing.T) {
+		rec, err := testHandler.serve(http.MethodPost, "/api/v2/contacts/linkedin/profiles/preview", linkedinAdaPayload)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		var preview struct {
+			Previous *struct {
+				ID          int64  `json:"id"`
+				Company     string `json:"company"`
+				Headline    string `json:"headline"`
+				Experiences []any  `json:"experiences"`
+				Educations  []any  `json:"educations"`
+			} `json:"previous"`
+			Contact struct {
+				ID          int64  `json:"id"`
+				Company     string `json:"company"`
+				Headline    string `json:"headline"`
+				Title       string `json:"title"`
+				Experiences []any  `json:"experiences"`
+				Educations  []any  `json:"educations"`
+			} `json:"contact"`
+			Outcome struct {
+				ContactID         int64  `json:"contact_id"`
+				Created           bool   `json:"created"`
+				Status            string `json:"status"`
+				Experiences       int    `json:"experiences"`
+				EducationsWritten bool   `json:"educations_written"`
+			} `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+		require.NotNil(t, preview.Previous)
+		assert.EqualValues(t, 1, preview.Previous.ID)
+		assert.Empty(t, preview.Previous.Educations)
+		assert.EqualValues(t, 1, preview.Contact.ID)
+		// Company is locked on Ada; preview must keep the locked value while updating headline/title/education.
+		assert.Equal(t, "Analytical Engines", preview.Contact.Company)
+		assert.Equal(t, "Countess", preview.Contact.Headline)
+		assert.Equal(t, "Analyst", preview.Contact.Title)
+		assert.Len(t, preview.Contact.Experiences, 2)
+		assert.Len(t, preview.Contact.Educations, 1)
+		assert.Equal(t, "ok", preview.Outcome.Status)
+		assert.False(t, preview.Outcome.Created)
+		assert.True(t, preview.Outcome.EducationsWritten)
+
+		// Nothing was persisted: no new education, no new status row, headline still unchanged.
+		db.AssertMissing(t, "contact_educations", map[string]any{"contact_id": 1, "school": "Home schooled"})
+		db.AssertMissing(t, "contact_linkedin_status", map[string]any{"contact_id": 1, "method": "browser"})
+		db.AssertMissing(t, "contacts", map[string]any{"id": 1, "headline": "Countess"})
+	})
+
+	t.Run("Preview new contact and DOM payload write nothing", func(t *testing.T) {
+		stranger := `{"linkedin_url":"https://www.linkedin.com/in/new-preview","profile":{"full_name":"Preview Person"}}`
+		_, err := testHandler.serve(http.MethodPost, "/api/v2/contacts/linkedin/profiles/preview", stranger)
+		require.Error(t, err)
+		assert.Equal(t, http.StatusNotFound, getHTTPErrorCode(err))
+
+		withCreate := `{"linkedin_url":"https://www.linkedin.com/in/new-preview","create":true,"method":"dom","complete":false,
+			"profile":{"full_name":"Preview Person"},
+			"experience_items":[{"lines":["Engineer","Preview Corp","2020 - Present"],"sub":[]}],
+			"education_items":[["MIT","BS, CS","2016 - 2020"]]}`
+		rec, err := testHandler.serve(http.MethodPost, "/api/v2/contacts/linkedin/profiles/preview", withCreate)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"previous":null`)
+		assert.Contains(t, rec.Body.String(), `"created":true`)
+		assert.Contains(t, rec.Body.String(), `"school":"MIT"`)
+		assert.Contains(t, rec.Body.String(), `"company":"Preview Corp"`)
+		db.AssertMissing(t, "contacts", map[string]any{"linkedin_url": "https://www.linkedin.com/in/new-preview"})
+	})
+
 	t.Run("Save profile", func(t *testing.T) {
 		rec, err := testHandler.serve(http.MethodPost, "/api/v2/contacts/linkedin/profiles", linkedinAdaPayload)
 		require.NoError(t, err)

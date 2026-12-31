@@ -151,16 +151,32 @@ class Repository(
         _savedFilters.value = list
     }
 
-    suspend fun createProject(title: String, hexColor: String = ""): Long = withContext(Dispatchers.IO) {
+    suspend fun createProject(title: String, hexColor: String = "", parentServerId: Long? = null): Long = withContext(Dispatchers.IO) {
         val maxPos = projects.all().maxOfOrNull { it.position } ?: 0.0
-        val id = projects.insert(ProjectEntity(title = title.trim(), hexColor = hexColor, position = maxPos + 1, dirty = true))
+        val id = projects.insert(
+            ProjectEntity(
+                title = title.trim(),
+                hexColor = hexColor,
+                parentServerId = parentServerId,
+                position = maxPos + 1,
+                dirty = true,
+            ),
+        )
         changed()
         id
     }
 
-    suspend fun updateProject(id: Long, title: String, hexColor: String) = withContext(Dispatchers.IO) {
+    suspend fun updateProject(id: Long, title: String, hexColor: String, parentServerId: Long? = null) = withContext(Dispatchers.IO) {
         val p = projects.get(id) ?: return@withContext
-        projects.update(p.copy(title = title.trim(), hexColor = hexColor, dirty = true, version = p.version + 1))
+        projects.update(
+            p.copy(
+                title = title.trim(),
+                hexColor = hexColor,
+                parentServerId = parentServerId,
+                dirty = true,
+                version = p.version + 1,
+            ),
+        )
         changed()
     }
 
@@ -349,13 +365,13 @@ class Repository(
                         projects.hardDelete(p.id)
                     }
                     p.serverId == null -> {
-                        val created = apiClient.createProject(p.title, p.hexColor)
+                        val created = apiClient.createProject(p.title, p.hexColor, p.parentServerId ?: 0L)
                         val cur = projects.get(p.id) ?: continue
                         projects.update(cur.copy(serverId = created.id))
                         projects.markClean(p.id, p.version)
                     }
                     p.dirty -> {
-                        apiClient.updateProject(p.serverId, p.title, p.hexColor)
+                        apiClient.updateProject(p.serverId, p.title, p.hexColor, p.parentServerId ?: 0L)
                         projects.markClean(p.id, p.version)
                     }
                 }

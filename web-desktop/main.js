@@ -15,6 +15,7 @@ const https = require('https')
 const path = require('path')
 const linkedin = require('./linkedin')
 const gemini = require('./gemini')
+const blocker = require('./blocker')
 
 const APP_DIR = path.join(__dirname, 'app')
 // Fixed so the page origin (and with it localStorage) stays stable between launches.
@@ -24,7 +25,7 @@ const UPDATE_CHECK_INTERVAL = 4 * 60 * 60 * 1000
 const UPSTREAM_TIMEOUT = 15 * 1000
 // Requests where the server itself waits on another server (calendar feeds).
 const SLOW_UPSTREAM_TIMEOUT = 40 * 1000
-const SLOW_PATH = /^\/api\/v[12]\/calendar-subscriptions\/\d+\/events$/
+const SLOW_PATH = /^\/api\/v[12]\/(?:calendar-subscriptions\/\d+\/events|voice\/transcribe)$/
 // How long connecting to the server may take before it counts as unreachable.
 const CONNECT_TIMEOUT = 6 * 1000
 const REPO = {owner: 'minustimesplus', repo: 'opentick-releases'}
@@ -619,6 +620,7 @@ ipcMain.on('auth:cancel-browser-sign-in', cancelBrowserSignIn)
 // LinkedIn profiles for the People view (linkedin.js).
 linkedin.register(ipcMain, () => mainWindow)
 gemini.register(ipcMain)
+if (process.platform === 'linux') blocker.register(ipcMain)
 
 ipcMain.handle('offline:read', (_event, name) => readOffline(name))
 ipcMain.handle('offline:write', (_event, name, text) => writeOffline(name, text))

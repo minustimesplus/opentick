@@ -16,8 +16,10 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import org.opentick.android.data.AccountMode
+import org.opentick.android.linkedin.LinkedinUrl
 import org.opentick.android.ui.MainScreen
 import org.opentick.android.ui.MainViewModel
+import org.opentick.android.ui.Page
 import org.opentick.android.ui.Tab
 import org.opentick.android.ui.auth.LoginScreen
 import org.opentick.android.ui.theme.OpenTickTheme
@@ -40,8 +42,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val theme by vm.prefs.theme.collectAsState()
+            val themeColor by vm.prefs.themeColor.collectAsState()
+            val completedStrike by vm.prefs.completedStrike.collectAsState()
             val mode by vm.prefs.mode.collectAsState()
-            OpenTickTheme(theme) {
+            OpenTickTheme(theme, themeColor, completedStrike) {
                 if (mode == AccountMode.NONE) {
                     LoginScreen(vm, oauthError, { oauthError = null })
                 } else {
@@ -68,6 +72,18 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
+            val linkedinProfile = LinkedinUrl.extractSharedProfileUrl(text)
+            if (linkedinProfile != null) {
+                if (vm.prefs.mode.value == AccountMode.NONE) {
+                    vm.prefs.pendingLinkedinUrl = linkedinProfile
+                } else {
+                    vm.openTaskId.value = null
+                    vm.pages.clear()
+                    requestTab(Tab.PEOPLE)
+                    vm.linkedin.startImport(linkedinProfile, sharedText = text)
+                }
+                return
+            }
             if (!text.isNullOrBlank() && vm.prefs.mode.value != AccountMode.NONE) {
                 lifecycleScope.launch {
                     val title = subject?.takeIf { it.isNotBlank() } ?: text.lineSequence().first().take(200)
@@ -105,6 +121,12 @@ class MainActivity : ComponentActivity() {
             if (quickAdd) vm.quickAddTab.value = tab
         }
         intent.getLongExtra(EXTRA_OPEN_HABIT, 0).takeIf { it != 0L }?.let { vm.habits.openId.value = it }
+        when (intent.getStringExtra(EXTRA_OPEN_PAGE)) {
+            "countdowns" -> {
+                vm.openTaskId.value = null
+                if (vm.pages.lastOrNull() != Page.COUNTDOWNS) vm.pages.add(Page.COUNTDOWNS)
+            }
+        }
     }
 
     companion object {
@@ -116,5 +138,6 @@ class MainActivity : ComponentActivity() {
         /** Opens quick add in the tab or list the intent opens. */
         const val EXTRA_QUICK_ADD = "quick_add"
         const val EXTRA_OPEN_HABIT = "open_habit"
+        const val EXTRA_OPEN_PAGE = "open_page"
     }
 }

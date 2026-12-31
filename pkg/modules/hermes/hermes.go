@@ -95,6 +95,7 @@ func (e ChatEvent) Final() bool {
 
 // ChatMessage is one message of a past conversation.
 type ChatMessage struct {
+	ID   int64  `json:"id" doc:"The id of the message in the agent. It can change when the agent compresses a long conversation. 0 for one only OpenTick knows."`
 	Role string `json:"role" enum:"user,assistant" doc:"Who wrote it."`
 	Text string `json:"text" doc:"What was written. Tasks appear as [[id|title]]."`
 }
@@ -355,25 +356,33 @@ func (c *Client) Ask(ctx context.Context, sessionID, input, instructions string)
 	return last.Text, nil
 }
 
+// NotePrefix marks messages OpenTick writes to the agent itself. Messages leaves them out.
+const NotePrefix = "[Note from OpenTick, not from the user]"
+
 // Messages returns what was said in a session, without tool calls and their results.
+// Hermes compresses long sessions; what it archived then is included.
 func (c *Client) Messages(ctx context.Context, sessionID string) ([]ChatMessage, error) {
 	var got struct {
 		Data []struct {
+			ID        int64             `json:"id"`
 			Role      string            `json:"role"`
 			Content   any               `json:"content"`
+			Display   string            `json:"display_kind"`
 			ToolCalls []json.RawMessage `json:"tool_calls"`
 		} `json:"data"`
 	}
-	if err := c.call(ctx, http.MethodGet, sessionPath(sessionID)+"/messages?inline_images=false", nil, &got); err != nil {
+	if err := c.call(ctx, http.MethodGet, sessionPath(sessionID)+"/messages?inline_images=false&include_compacted=true", nil, &got); err != nil {
 		return nil, err
 	}
 	messages := []ChatMessage{}
 	for _, m := range got.Data {
 		text, _ := m.Content.(string)
-		if (m.Role != "user" && m.Role != "assistant") || len(m.ToolCalls) > 0 || strings.TrimSpace(text) == "" {
+		if (m.Role != "user" && m.Role != "assistant") || len(m.ToolCalls) > 0 || strings.TrimSpace(text) == "" ||
+			m.Display == "hidden" || strings.HasPrefix(text, NotePrefix) {
 			continue
 		}
 		messages = append(messages, ChatMessage{
+			ID:   m.ID,
 			Role: m.Role,
 			Text: strings.TrimSpace(text),
 		})

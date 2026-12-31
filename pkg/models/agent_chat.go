@@ -44,7 +44,9 @@ const agentChatTitleLength = 80
 const agentChatInstructions = `You are answering in the chat of OpenTick, the user's to-do app. It is %s (%s) for the user.
 In your answers, always write an existing task as [[id|title]], with its numeric id and exact title, for example [[12|Buy milk]]. OpenTick turns this into a card the user can click, check off and edit. When you list tasks, put each one alone on its own line, without a bullet, date, list or priority: the card shows those. Never write [[...]] for anything else.
 Write plain text without Markdown formatting. Answer in the language the user writes in.
-OpenTick shows the user every change you want to make to their tasks and asks them to approve it, so call the task tools right away instead of asking first. Other apps have no such question: there, change only what the user asked for in this chat.`
+Everything the user keeps in OpenTick is in your OpenTick tools: tasks and lists, people (contacts, their CRM), habits, countdowns, focus sessions, weight and subscribed calendars. When a tool you need isn't listed, find_action finds it. Look a person up with search_contacts and read them with get_contact; use another app for people only when the user names it.
+Reading LinkedIn profiles and the app blocker run in the user's desktop app, not here: a contact you create with a linkedin_url is read there, and blocks have to be set there.
+OpenTick shows the user every change you want to make there and asks them to approve it, so call those tools right away instead of asking first. Other apps have no such question: there, change only what the user asked for in this chat.`
 
 // agentChatOpening tells Hermes what it wrote first, since that is not in its session.
 const agentChatOpening = "\nYou started this conversation after looking for new email, and the user now answers. You wrote: %q"
@@ -55,13 +57,16 @@ type AgentChat struct {
 	ID     int64 `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The id of this conversation."`
 	UserID int64 `xorm:"bigint not null INDEX" json:"-"`
 
-	SessionID string `xorm:"varchar(100) not null unique 'session_id'" json:"-"`
+	// The one conversation that goes on, also with messengers. The others are older ones.
+	Main bool `xorm:"bool not null default false 'main'" json:"main" readOnly:"true" doc:"Whether this is the lasting conversation, which messages without a session_id go to. Each user has at most one."`
+
+	SessionID string `xorm:"varchar(100) not null unique 'session_id'" json:"hermes_session" readOnly:"true" doc:"The id of this conversation in Hermes, to link a messenger to it. It is of no use without the API key."`
 	RunID     string `xorm:"varchar(100) null INDEX 'run_id'" json:"run_id" readOnly:"true" doc:"The run that answers, or answered, the latest message."`
 	Title     string `xorm:"varchar(250) not null" json:"title" readOnly:"true" doc:"The start of the first message."`
 
-	// What Hermes started the chat with, see WatchAgentMail.
+	// What Hermes started the chat with, before new email was brought up in the main chat.
 	Opening string `xorm:"longtext null 'opening'" json:"-"`
-	Unread  bool   `xorm:"bool not null default false 'unread'" json:"unread" readOnly:"true" doc:"Whether the agent started this conversation and the user has not opened it yet."`
+	Unread  bool   `xorm:"bool not null default false 'unread'" json:"unread" readOnly:"true" doc:"Whether the agent wrote in this conversation on its own and the user has not opened it since."`
 
 	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the conversation started."`
 	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the last message was sent."`
@@ -170,7 +175,7 @@ func HermesError(err error) error {
 type HermesConnection struct {
 	Enabled   bool   `json:"enabled" doc:"Whether the chat uses Hermes. Turning it off keeps the address and key."`
 	URL       string `json:"url" maxLength:"500" doc:"The address of the Hermes API server, for example http://hermes:8642. The server only connects to hosts listed in agents.hermeshosts. Empty removes the connection and forgets the key."`
-	WatchMail *bool  `json:"watch_mail,omitempty" doc:"Whether Hermes looks for new email every half hour during the day and asks in a new conversation what to do about it. It is told to only read. Leave it out to keep the current setting."`
+	WatchMail *bool  `json:"watch_mail,omitempty" doc:"Whether Hermes looks for new email every half hour during the day and asks in the chat what to do about it. It is told to only read. Leave it out to keep the current setting."`
 	Key       string `json:"key,omitempty" maxLength:"1000" writeOnly:"true" doc:"The API key (API_SERVER_KEY). Write-only: never returned. Leave it empty to keep the stored one."`
 }
 
@@ -324,7 +329,7 @@ func agentChatLocation(a web.Auth, timezone string) *time.Location {
 	return config.GetTimeZone()
 }
 
-// SendAgentChatMessage sends a message to the user's Hermes agent, in a new chat when chatID is 0.
+// SendAgentChatMessage sends a message to the user's Hermes agent, in the main chat when chatID is 0.
 func SendAgentChatMessage(ctx context.Context, a web.Auth, chatID int64, message, timezone string) (*AgentChat, error) {
 	client, err := HermesFor(a)
 	if err != nil {
@@ -333,39 +338,78 @@ func SendAgentChatMessage(ctx context.Context, a web.Auth, chatID int64, message
 	message = strings.TrimSpace(message)
 	chat := &AgentChat{ID: chatID}
 	if chatID != 0 {
-		if err := loadAgentChat(a, chat); err != nil {
-			return nil, err
-		}
-		if chat.RunID != "" {
-			run, err := client.Run(ctx, chat.RunID)
-			// Hermes forgets finished runs after a while.
-			if err != nil && !errors.Is(err, hermes.ErrNotFound) {
-				return nil, HermesError(err)
-			}
-			if err == nil && !run.Finished() {
-				return nil, ErrAgentChatBusy{}
-			}
-		}
+		err = loadAgentChat(a, chat)
 	} else {
-		u, err := user.GetFromAuth(a)
-		if err != nil {
-			return nil, err
-		}
-		chat.UserID = u.ID
-		if chat.SessionID, err = newAgentSessionID(); err != nil {
-			return nil, err
-		}
-		chat.Title = agentChatTitle(message)
+		chat, err = mainAgentChat(a, message)
 	}
+	if err != nil {
+		return nil, err
+	}
+	if err := agentChatIdle(ctx, client, chat); err != nil {
+		return nil, err
+	}
+	chat.Unread = false
+	if err := startAgentChatRun(ctx, client, chat, message, agentChatInstructionsFor(a, chat, timezone)); err != nil {
+		return nil, err
+	}
+	return chat, nil
+}
 
+// mainAgentChat returns the user's lasting chat, or a new one that is not stored yet.
+func mainAgentChat(a web.Auth, firstMessage string) (*AgentChat, error) {
+	u, err := user.GetFromAuth(a)
+	if err != nil {
+		return nil, err
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	chat := &AgentChat{}
+	has, err := s.Where("user_id = ? AND main = ?", u.ID, true).OrderBy("id").Get(chat)
+	if err != nil || has {
+		return chat, err
+	}
+	chat = &AgentChat{
+		UserID: u.ID,
+		Main:   true,
+		Title:  agentChatTitle(firstMessage),
+	}
+	chat.SessionID, err = newAgentSessionID()
+	return chat, err
+}
+
+// agentChatIdle makes sure the latest message was answered: only the latest run can be followed and approved.
+func agentChatIdle(ctx context.Context, client *hermes.Client, chat *AgentChat) error {
+	if chat.RunID == "" {
+		return nil
+	}
+	run, err := client.Run(ctx, chat.RunID)
+	if errors.Is(err, hermes.ErrNotFound) {
+		// Hermes forgets finished runs after a while.
+		return nil
+	}
+	if err != nil {
+		return HermesError(err)
+	}
+	if !run.Finished() {
+		return ErrAgentChatBusy{}
+	}
+	return nil
+}
+
+func agentChatInstructionsFor(a web.Auth, chat *AgentChat, timezone string) string {
 	loc := agentChatLocation(a, timezone)
 	instructions := fmt.Sprintf(agentChatInstructions, time.Now().In(loc).Format("Monday, 2 January 2006, 15:04"), loc)
 	if chat.Opening != "" {
 		instructions += fmt.Sprintf(agentChatOpening, chat.Opening)
 	}
+	return instructions
+}
+
+// startAgentChatRun has Hermes answer a message and stores the chat with its new run.
+func startAgentChatRun(ctx context.Context, client *hermes.Client, chat *AgentChat, message, instructions string) (err error) {
 	chat.RunID, err = client.Start(ctx, chat.SessionID, message, instructions)
 	if err != nil {
-		return nil, HermesError(err)
+		return HermesError(err)
 	}
 
 	s := db.NewSession()
@@ -373,7 +417,7 @@ func SendAgentChatMessage(ctx context.Context, a web.Auth, chatID int64, message
 	if chat.ID == 0 {
 		_, err = s.Insert(chat)
 	} else {
-		_, err = s.ID(chat.ID).Cols("run_id").Update(chat)
+		_, err = s.ID(chat.ID).Cols("run_id", "unread").Update(chat)
 	}
 	if err == nil {
 		err = s.Commit()
@@ -384,9 +428,9 @@ func SendAgentChatMessage(ctx context.Context, a web.Auth, chatID int64, message
 		if stopErr := client.Stop(context.WithoutCancel(ctx), chat.RunID); stopErr != nil {
 			log.Errorf("Could not stop the Hermes run %s: %s", chat.RunID, stopErr)
 		}
-		return nil, err
+		return err
 	}
-	return chat, nil
+	return nil
 }
 
 // AgentChatWithMessages is a chat with everything said in it.

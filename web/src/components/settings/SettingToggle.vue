@@ -6,6 +6,7 @@ const model = defineModel<boolean>({required: true})
 
 <template>
 	<button
+		type="button"
 		class="toggle"
 		:class="{on: model}"
 		role="switch"

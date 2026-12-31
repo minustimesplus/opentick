@@ -33,6 +33,8 @@ func (m *Module) ConnectionInfo() apiv2.ConnectionSettings {
 		"mcp": {"access": {Path: RoutePrefix, Method: "ANY"}},
 	}
 	typed := models.APIPermissions{}
+	readOnly := models.APIPermissions{}
+	write := models.APIPermissions{}
 	for group, permissions := range models.GetAPITokenRoutes() {
 		for permission := range permissions {
 			token := &models.APIToken{APIPermissions: models.APIPermissions{group: {permission}}}
@@ -50,24 +52,38 @@ func (m *Module) ConnectionInfo() apiv2.ConnectionSettings {
 				if t.typed && !slices.Contains(typed[group], permission) {
 					typed[group] = append(typed[group], permission)
 				}
+				changes := write
+				if readsOnly(t.op) {
+					changes = readOnly
+				}
+				if !slices.Contains(changes[group], permission) {
+					changes[group] = append(changes[group], permission)
+				}
 			}
 		}
 	}
 	for _, permissions := range typed {
 		sort.Strings(permissions)
 	}
+	for _, presets := range []models.APIPermissions{readOnly, write} {
+		for _, permissions := range presets {
+			sort.Strings(permissions)
+		}
+	}
 	return apiv2.ConnectionSettings{
 		Endpoint: strings.TrimRight(config.ServicePublicURL.GetString(), "/") + RoutePrefix,
 		Routes:   routes,
 		Presets: apiv2.TokenPresets{
-			ReadOnly: map[string][]string{"*": {"read_one", "read_all"}},
+			// Exact permissions: reads such as contacts.search or other.contact_tags aren't named read_*.
+			ReadOnly: readOnly,
+			Write:    write,
 			Typed:    typed,
 			Full:     map[string]string{"*": "*"},
 		},
 	}
 }
 
-// PermissionsForPreset expands an access preset (typed, read_only, full) the
+// PermissionsForPreset expands an access preset (typed, read_only, write, full) the
 // same way the MCP settings UI does: against the permissions exposed tools can
 // use, with `*` as a group or permission wildcard. The result always includes
 // mcp:access. ok is false for an unknown preset.
@@ -79,6 +95,8 @@ func (m *Module) PermissionsForPreset(preset string) (permissions models.APIPerm
 		wanted = info.Presets.Typed
 	case "read_only":
 		wanted = info.Presets.ReadOnly
+	case "write":
+		wanted = info.Presets.Write
 	case "full":
 		wanted = map[string][]string{}
 		for group, permission := range info.Presets.Full {

@@ -187,3 +187,139 @@ data class ApiContact(
         updated = updated,
     )
 }
+
+@Serializable
+data class ApiLinkedinMatch(
+    @SerialName("contact_id") val contactId: Long = 0,
+    val name: String = "",
+    @SerialName("linkedin_url") val linkedinUrl: String = "",
+    @SerialName("has_experience") val hasExperience: Boolean = false,
+    @SerialName("has_education") val hasEducation: Boolean = false,
+)
+
+@Serializable
+data class ApiLinkedinOutcome(
+    @SerialName("contact_id") val contactId: Long = 0,
+    val created: Boolean = false,
+    val status: String = "",
+    val experiences: Int = 0,
+    val educations: Int = 0,
+    @SerialName("experiences_written") val experiencesWritten: Boolean = false,
+    @SerialName("educations_written") val educationsWritten: Boolean = false,
+    @SerialName("photo_saved") val photoSaved: Boolean = false,
+)
+
+@Serializable
+data class ApiLinkedinPreview(
+    val previous: ApiContact? = null,
+    val contact: ApiContact = ApiContact(),
+    val outcome: ApiLinkedinOutcome = ApiLinkedinOutcome(),
+)
+
+@Serializable
+data class ApiLinkedinQueue(
+    val total: Int = 0,
+)
+
+@Serializable
+data class ApiLinkedinCsvResult(
+    val created: Int = 0,
+    val updated: Int = 0,
+    val skipped: Int = 0,
+)
+
+// ─── Countdowns ────────────────────────────────────────────────────────
+
+@Serializable
+data class ApiCountdown(
+    val id: Long = 0,
+    val title: String = "",
+    val date: String = "",
+    val type: String = "countdown",
+    @SerialName("repeat_yearly") val repeatYearly: Boolean = false,
+    val icon: String = "",
+    @SerialName("hex_color") val hexColor: String = "",
+    val created: String = "",
+    val updated: String = "",
+)
+
+// ─── User statistics & achievement score ───────────────────────────────
+
+@Serializable
+data class ApiStatsBucket(
+    val date: String = "",
+    val count: Long = 0,
+)
+
+@Serializable
+data class ApiStatsProject(
+    @SerialName("project_id") val projectId: Long = 0,
+    val title: String = "",
+    @SerialName("hex_color") val hexColor: String = "",
+    val count: Long = 0,
+)
+
+@Serializable
+data class ApiStatsCompletionRate(
+    @SerialName("on_time") val onTime: Long = 0,
+    val late: Long = 0,
+    @SerialName("no_due_date") val noDueDate: Long = 0,
+    val rate: Double = 0.0,
+)
+
+@Serializable
+data class ApiStatsScore(
+    val score: Long = 0,
+    val level: Long = 1,
+    @SerialName("level_score") val levelScore: Long = 0,
+    @SerialName("next_level_score") val nextLevelScore: Long = 50,
+    @SerialName("completion_points") val completionPoints: Long = 0,
+    @SerialName("on_time_points") val onTimePoints: Long = 0,
+    @SerialName("late_penalty") val latePenalty: Long = 0,
+    @SerialName("overdue_penalty") val overduePenalty: Long = 0,
+)
+
+@Serializable
+data class ApiUserStatistics(
+    val timezone: String = "",
+    @SerialName("total_completed") val totalCompleted: Long = 0,
+    @SerialName("completed_today") val completedToday: Long = 0,
+    @SerialName("open_overdue") val openOverdue: Long = 0,
+    val daily: List<ApiStatsBucket> = emptyList(),
+    val weekly: List<ApiStatsBucket> = emptyList(),
+    val monthly: List<ApiStatsBucket> = emptyList(),
+    @SerialName("completion_rate") val completionRate: ApiStatsCompletionRate = ApiStatsCompletionRate(),
+    val projects: List<ApiStatsProject> = emptyList(),
+    val score: ApiStatsScore = ApiStatsScore(),
+)
+
+// ─── Focus / Pomodoro sessions ─────────────────────────────────────────
+
+@Serializable
+data class ApiFocusSession(
+    val id: Long = 0,
+    @SerialName("task_id") val taskId: Long = 0,
+    val type: String = "pomo",
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    val duration: Long = 0,
+    val note: String = "",
+    val created: String = "",
+    val updated: String = "",
+)
+
+@Serializable
+data class ApiFocusDay(
+    val date: String = "",
+    val pomos: Long = 0,
+    @SerialName("focus_minutes") val focusMinutes: Long = 0,
+)
+
+@Serializable
+data class ApiFocusStats(
+    @SerialName("today_pomos") val todayPomos: Long = 0,
+    @SerialName("today_focus_minutes") val todayFocusMinutes: Long = 0,
+    @SerialName("total_pomos") val totalPomos: Long = 0,
+    @SerialName("total_focus_minutes") val totalFocusMinutes: Long = 0,
+    val history: List<ApiFocusDay> = emptyList(),
+)

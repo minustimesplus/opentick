@@ -51,7 +51,7 @@ func RegisterAgentChatRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "agents-chat-config-update",
 		Summary:     "Connect your Hermes agent",
-		Description: "Replaces the authenticated user's connection to a Hermes agent. While enabled is true the connection is tried first and nothing is saved when Hermes does not answer or refuses the key (424). An empty key keeps the stored one; an empty url removes the connection. With watch_mail, the agent also starts conversations about new email. Returns the whole agent setup, without the key.",
+		Description: "Replaces the authenticated user's connection to a Hermes agent. While enabled is true the connection is tried first and nothing is saved when Hermes does not answer or refuses the key (424). An empty key keeps the stored one; an empty url removes the connection. With watch_mail, the agent also brings up new email on its own. Returns the whole agent setup, without the key.",
 		Method:      http.MethodPut,
 		Path:        "/agents/chat/config",
 		Tags:        tags,
@@ -60,7 +60,7 @@ func RegisterAgentChatRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "agents-chat-runs-create",
 		Summary:     "Send a message to your agent",
-		Description: "Starts answering a message in a new conversation, or in the one given by session_id. Follow the answer through the events of the returned run_id. A conversation answers one message at a time; sending another one earlier is a 409.",
+		Description: "Starts answering a message in the user's lasting conversation, which the first message creates, or in the older one given by session_id. Follow the answer through the events of the returned run_id. A conversation answers one message at a time; sending another one earlier is a 409.",
 		Method:      http.MethodPost,
 		Path:        "/agents/chat/runs",
 		Tags:        tags,
@@ -118,7 +118,7 @@ func RegisterAgentChatRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "agents-chat-sessions-read",
 		Summary:     "Get a conversation",
-		Description: "Returns one of the authenticated user's conversations with its messages, read from the agent. Steps the agent took are left out. Marks a conversation the agent started as read.",
+		Description: "Returns one of the authenticated user's conversations with its messages, read from the agent. Steps the agent took are left out. Marks it as read.",
 		Method:      http.MethodGet,
 		Path:        "/agents/chat/sessions/{id}",
 		Tags:        tags,
@@ -153,7 +153,7 @@ func agentChatConfigUpdate(ctx context.Context, in *struct {
 func agentChatRunCreate(ctx context.Context, in *struct {
 	Body struct {
 		Message   string `json:"message" minLength:"1" maxLength:"20000" pattern:"\\S" doc:"What the user wrote."`
-		SessionID int64  `json:"session_id,omitempty" minimum:"0" doc:"The conversation to continue. Leave it out to start a new one."`
+		SessionID int64  `json:"session_id,omitempty" minimum:"0" doc:"An older conversation to continue. Leave it out for the lasting one."`
 		Timezone  string `json:"timezone,omitempty" maxLength:"100" doc:"The user's IANA time zone, such as Europe/Berlin, so the agent gets today and tomorrow right. Defaults to the one in the user's settings."`
 	}
 }) (*singleBody[models.AgentChat], error) {

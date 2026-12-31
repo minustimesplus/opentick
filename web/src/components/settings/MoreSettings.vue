@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import SettingSelect from './SettingSelect.vue'
+import SettingToggle from './SettingToggle.vue'
 import {useData} from '@/stores/data'
 import {prefs} from '@/lib/prefs'
+import {isLocal} from '@/lib/localMode'
 import {t} from '@/lib/i18n'
 
 const data = useData()
@@ -53,4 +55,19 @@ const calendarList = computed({
 		</div>
 		<div class="s-desc">{{ t('calendarDefaultListDesc') }}</div>
 	</div>
+
+	<template v-if="!isLocal()">
+		<h2 class="s-title">{{ t('voiceInput') }}</h2>
+		<div class="s-card">
+			<div class="s-row">
+				<span>{{ t('voiceSendAi') }}</span>
+				<SettingToggle v-model="prefs.voiceSendAi" />
+			</div>
+			<div class="s-row">
+				<span>{{ t('voiceSendTasks') }}</span>
+				<SettingToggle v-model="prefs.voiceSendTasks" />
+			</div>
+			<div class="s-desc">{{ t('voiceSendDesc') }}</div>
+		</div>
+	</template>
 </template>

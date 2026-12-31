@@ -1,0 +1,54 @@
+# Written by "opentick-blockerd install"; edit blocker/opentick-blocker.service instead.
+[Unit]
+Description=OpenTick app and website blocker
+After=local-fs.target
+# Never give up, whatever makes it stop.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/opentick-blocker/opentick-blockerd daemon --owner @OWNER@
+Restart=always
+RestartSec=1
+WatchdogSec=30
+NotifyAccess=main
+StateDirectory=opentick-blocker
+StateDirectoryMode=0700
+RuntimeDirectory=opentick-blocker
+RuntimeDirectoryMode=0755
+UMask=0077
+
+# Root, but with only what blocking needs:
+# SYS_ADMIN refuses launches (fanotify), SYS_PTRACE sees which program a
+# process runs, KILL closes it, NET_ADMIN blocks secure DNS and drops open
+# connections, CHOWN hands over the control socket, DAC_READ_SEARCH finds
+# programs in private home folders.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_KILL CAP_NET_ADMIN CAP_CHOWN CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+# The hosts file is replaced in one step, which needs its folder.
+ReadWritePaths=/etc
+ProtectHome=read-only
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# adjtimex only reads here: without CAP_SYS_TIME nobody can set the clock.
+SystemCallFilter=@system-service fanotify_init fanotify_mark adjtimex
+SystemCallFilter=~@mount @swap @reboot @module @raw-io @debug @cpu-emulation @obsolete
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+# It never talks to the internet: only to the local name lookup.
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -16,10 +16,6 @@ entirely in your browser with example tasks, no account or server needed. The
 app also offers "Use without an account" on its sign in screen, which keeps
 your tasks in that browser until you sign up or self-host.
 
-**[Sign up for OpenTick Cloud](https://opentick-b9732eb8fdac.herokuapp.com/signup)**:
-the hosted instance, nothing to install. It can import your TickTick backup
-while you set up.
-
 > [!NOTE]
 > OpenTick is developed with LLM-assisted coding tools in various parts of the codebase.
 
@@ -78,7 +74,7 @@ No inbound ports or DNS changes are needed. Configure the mailer
 
 ### Hosted
 
-The hosted instance runs on Heroku with Neon, S3 and Clerk sign in. See
+OpenTick can run as a hosted service with PostgreSQL, S3 and Clerk sign in. See
 [docs/hosted.md](docs/hosted.md).
 
 ### Desktop app (Linux)
@@ -91,8 +87,16 @@ The app updates itself in the background.
 ### Android app
 
 A native Android app lives in [`android/`](android/README.md). It works
-offline and syncs with OpenTick Cloud or your own server. Build the APK with
+offline and syncs with your own OpenTick server. Build the APK with
 `cd android && ./gradlew assembleRelease` and install it on your phone.
+
+### Voice dictation
+
+Set `ASSEMBLYAI_API_KEY` in the OpenTick **server** environment and restart the server to enable paid dictation for signed-in users. Keep the key out of client builds. Use HTTPS between the app and server. If you run a reverse proxy, allow 5 MiB request bodies and at least 30 seconds for transcription.
+
+Use the microphone in Quick Add, task titles, task descriptions (tap existing notes to edit on Android), or desktop chat. Grant microphone permission, speak, then select the checkmark to transcribe. Recording stops at five minutes and waits for confirmation. Cancel before finishing to discard it. Review the inserted text before sending a chat or creating a task. Existing task edits autosave as usual.
+
+Dictation requires a connection. OpenTick forwards recordings to AssemblyAI's EU endpoint, without adding them to the sync queue or saving them as attachments. Provider retention and charges apply even if you dismiss an already submitted request. Each server process accepts up to ten recordings per user per minute.
 
 ## AI assistants and the command line
 
@@ -148,6 +152,7 @@ To build the desktop app instead, see [`web-desktop/README.md`](web-desktop/READ
 cd web-desktop
 npm ci
 npm run build:web   # builds ../web into ./app
+npm run build:blocker  # builds ../blocker into ./opentick-blockerd (needs Go)
 npm run dist        # .deb + AppImage in ./dist
 ```
 

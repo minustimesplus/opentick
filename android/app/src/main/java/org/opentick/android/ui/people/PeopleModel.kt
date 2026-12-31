@@ -365,6 +365,17 @@ class PeopleStore(private val api: Api, private val prefs: Prefs, private val sc
         call { api.contact(id) }?.let(::applyToRow)
     }
 
+    /** Called after a LinkedIn import saves a contact; refreshes the contact, photo cache and list. */
+    fun onLinkedinSaved(id: Long, photoSaved: Boolean) {
+        if (photoSaved) {
+            _photoVersions.value = _photoVersions.value + (id to (_photoVersions.value[id] ?: 0) + 1)
+        }
+        scope.launch {
+            call { api.contact(id) }?.let(::applyToRow)
+            load()
+        }
+    }
+
     /** The contact's photo, cached per version; null if it has none or it can't be loaded. */
     suspend fun photo(id: Long): Bitmap? {
         val key = "$id:${_photoVersions.value[id] ?: 0}"

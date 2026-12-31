@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import VoiceInput from '@/components/VoiceInput.vue'
 import {computed, nextTick, ref, watch} from 'vue'
 import {AtSign, Plus, CalendarDays, CircleUserRound, Flag, Hash, Inbox, ListIcon, Menu, Repeat, Tag} from 'lucide-vue-next'
 import Popover from './Popover.vue'
 import DatePicker from './DatePicker.vue'
 import {useData, type TaskPatch} from '@/stores/data'
 import {parsedDates, parseQuickAdd} from '@/lib/parse'
+import {prefs} from '@/lib/prefs'
 import {addDays, fmtWeekdayLong, getSchedule, parseDate, scheduleLabel, startOfDay} from '@/lib/dates'
 import {describeRepeat} from '@/lib/repeat'
 import type {Task} from '@/api/types'
@@ -329,6 +331,7 @@ async function submit() {
 					@keydown="onKeydown"
 				>
 			</div>
+			<VoiceInput :target="input" @done="prefs.voiceSendTasks && submit()" />
 			<div v-if="focused || text" class="tools" @mousedown.prevent>
 				<button ref="dateBtn" class="tool" :class="{on: !!pickedDate}" :title="t('date')" @click="pickingDate = true">
 					<CalendarDays :size="16" /><span v-if="pickedLabel" class="tool-label">{{ pickedLabel }}</span>

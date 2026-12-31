@@ -6,8 +6,10 @@ interface Server {
 	/** Bodies of the requests to the chat. */
 	sent: Record<string, unknown>[]
 	decision?: boolean
-	/** Whether Hermes started the conversation. */
+	/** Whether Hermes wrote on its own. */
 	unread?: boolean
+	/** The lasting conversation; undefined before its first message. */
+	main?: {id: number, role: 'user' | 'assistant', text: string}[]
 	/** How often an answer was followed. */
 	connections: number
 }
@@ -21,8 +23,9 @@ const milk = {
 }
 
 /** Signs in to a made-up server. Without `hermes`, it offers no Hermes chat. */
-async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): Promise<Server> {
+async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected', main?: Server['main']): Promise<Server> {
 	const server: Server = {
+		main,
 		config: {
 			claude_fire_url: '',
 			hermes_available: hermes !== 'missing',
@@ -66,7 +69,7 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 		}
 		if (call === 'GET /tasks') {
 			return json({
-				items: server.decision && request.url().includes('false') ? [milk] : [],
+				items: (server.decision || server.main) && request.url().includes('false') ? [milk] : [],
 				total_pages: 1,
 			})
 		}
@@ -90,7 +93,7 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 		if (call === 'POST /agents/chat/runs') {
 			server.sent.push(request.postDataJSON())
 			return json({
-				id: 7,
+				id: 8,
 				run_id: 'run_1',
 				title: 'Remind me to buy milk',
 			}, 201)
@@ -147,16 +150,37 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 			server.decision = body.approve
 			return route.fulfill({status: 204})
 		}
+		if (call === 'POST /voice/transcribe') return json({text: 'Remind me to buy milk'})
 		if (call === 'GET /agents/chat/sessions') {
 			return json({
-				items: [{
-					id: 7,
-					title: 'Weekend in Hamburg',
-					run_id: 'run_0',
-					unread: server.unread,
-					updated: new Date().toISOString(),
-				}],
+				items: [
+					{
+						id: 7,
+						title: 'Weekend in Hamburg',
+						run_id: 'run_0',
+						updated: new Date().toISOString(),
+					},
+					...(server.main ? [{
+						id: 8,
+						title: 'Good morning',
+						main: true,
+						hermes_session: 'opentick-main',
+						run_id: 'run_0',
+						unread: server.unread,
+						updated: new Date().toISOString(),
+					}] : []),
+				],
 				total_pages: 1,
+			})
+		}
+		if (call === 'GET /agents/chat/sessions/8') {
+			server.unread = false
+			return json({
+				id: 8,
+				run_id: 'run_0',
+				title: 'Good morning',
+				running: false,
+				messages: server.main ?? [],
 			})
 		}
 		if (call === 'GET /agents/chat/sessions/7') {
@@ -167,10 +191,12 @@ async function signIn(page: Page, hermes: 'missing' | 'offered' | 'connected'): 
 				running: false,
 				messages: [
 					{
+						id: 1,
 						role: 'user',
 						text: 'Weekend in Hamburg',
 					},
 					{
+						id: 2,
 						role: 'assistant',
 						text: 'Take the harbour ferry.',
 					},
@@ -279,14 +305,126 @@ test('opens a past conversation', async ({page}) => {
 	await expect(page.getByText('Take the harbour ferry.')).toBeVisible()
 })
 
-test('shows a conversation Hermes started', async ({page}) => {
-	const server = await signIn(page, 'connected')
+const morning: Server['main'] = [
+	{
+		id: 1,
+		role: 'user',
+		text: 'Good morning',
+	},
+	{
+		id: 2,
+		role: 'assistant',
+		text: 'Morning! Two tasks today.',
+	},
+]
+
+test('goes on with the lasting conversation and shows what Hermes wrote on its own', async ({page}) => {
+	const server = await signIn(page, 'connected', [...morning])
 	await expect(chatLink(page).getByRole('status')).toHaveCount(0)
 	server.unread = true
 	await page.reload()
 	await expect(chatLink(page).getByRole('status')).toBeVisible()
 	await chatLink(page).click()
-	await page.getByRole('button', {name: 'Weekend in Hamburg'}).click()
-	await expect(page.getByText('Take the harbour ferry.')).toBeVisible()
+	await expect(page.getByText('Morning! Two tasks today.')).toBeVisible()
 	await expect(chatLink(page).getByRole('status')).toHaveCount(0)
+	await expect(page.getByRole('button', {name: 'New chat'})).toHaveCount(0)
+})
+
+test('shows messages from a messenger without a reload', async ({page}) => {
+	const server = await signIn(page, 'connected', [...morning])
+	await chatLink(page).click()
+	await expect(page.getByText('Morning! Two tasks today.')).toBeVisible()
+	server.main!.push({
+		id: 3,
+		role: 'user',
+		text: 'Sent from my phone',
+	}, {
+		id: 4,
+		role: 'assistant',
+		text: 'Got it on the phone.',
+	})
+	await expect(page.getByText('Got it on the phone.')).toBeVisible({timeout: 10_000})
+	await expect(page.getByText('Sent from my phone')).toHaveCount(1)
+	await expect(page.getByText('Good morning')).toHaveCount(1)
+
+	// Compressing gives messages new ids. Nothing may show twice.
+	server.main = server.main!.map(m => ({
+		...m,
+		id: m.id + 100,
+	}))
+	server.main.push({
+		id: 200,
+		role: 'assistant',
+		text: 'After compressing.',
+	})
+	await expect(page.getByText('After compressing.')).toBeVisible({timeout: 10_000})
+	await expect(page.getByText('Good morning')).toHaveCount(1)
+})
+
+test('does not repeat its own exchange once Hermes has stored it', async ({page}) => {
+	const server = await signIn(page, 'connected', [...morning])
+	await ask(page)
+	await page.getByRole('region', {name: 'Create a task'}).getByRole('button', {name: 'Deny'}).click()
+	await expect(page.getByText('Okay, I left it.')).toBeVisible()
+	server.main!.push({
+		id: 3,
+		role: 'user',
+		text: 'Remind me to buy milk',
+	}, {
+		id: 4,
+		role: 'assistant',
+		text: 'Okay, I left it.',
+	}, {
+		id: 5,
+		role: 'user',
+		text: 'Sent from my phone',
+	})
+	await expect(page.getByText('Sent from my phone')).toBeVisible({timeout: 10_000})
+	await expect(page.getByText('Okay, I left it.')).toHaveCount(1)
+	await expect(page.getByText('Remind me to buy milk')).toHaveCount(1)
+	await expect(page.getByRole('region', {name: 'Create a task'})).toContainText('Denied')
+})
+
+test('asks Hermes about a task', async ({page}) => {
+	const server = await signIn(page, 'connected', [...morning])
+	await page.getByRole('button', {name: /^Inbox/}).click()
+	await page.locator('[data-task-id="12"]').click({button: 'right'})
+	await page.getByRole('button', {name: 'Ask Hermes about this'}).click()
+	await expect(page.locator('.about')).toContainText('Buy milk')
+	await page.getByPlaceholder('Ask about your tasks').fill('Where is it cheapest?')
+	await page.keyboard.press('Enter')
+	await expect.poll(() => server.sent[0]).toMatchObject({message: '[[12|Buy milk]]\nWhere is it cheapest?'})
+	await expect(page.locator('.about')).toHaveCount(0)
+	await expect(page.locator('.msg.user [data-task-id="12"]')).toBeVisible()
+})
+
+/** Dictates into the field next to the microphone, with a made-up recorder. */
+async function dictate(page: Page) {
+	await page.evaluate(() => {
+		navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
+	})
+	await page.getByRole('button', {name: 'Dictate'}).click()
+	await page.getByRole('button', {name: 'Finish and transcribe'}).click()
+}
+
+test('sends a dictated message right away', async ({page}) => {
+	const server = await signIn(page, 'connected')
+	await chatLink(page).click()
+	await dictate(page)
+	await expect.poll(() => server.sent[0]).toMatchObject({message: 'Remind me to buy milk'})
+	await expect(page.getByPlaceholder('Ask about your tasks')).toHaveValue('')
+})
+
+test('keeps a dictated message in the field when sending is turned off', async ({page}) => {
+	const server = await signIn(page, 'connected')
+	await page.locator('body').press('g')
+	await page.locator('body').press('s')
+	const dialog = page.getByRole('dialog', {name: 'Settings'})
+	await dialog.locator('.nav-item').filter({hasText: 'More'}).click()
+	await dialog.locator('.s-row').filter({hasText: 'Send dictated chat messages'}).getByRole('switch').click()
+	await page.keyboard.press('Escape')
+	await chatLink(page).click()
+	await dictate(page)
+	await expect(page.getByPlaceholder('Ask about your tasks')).toHaveValue('Remind me to buy milk')
+	expect(server.sent).toHaveLength(0)
 })

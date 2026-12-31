@@ -60,7 +60,8 @@ sealed interface ListSel {
 /** [key] is the list's segment in the web app's /tasks/:list route, which keys its synced settings. */
 enum class SmartList(val title: String, val key: String) {
     TODAY("Today", "today"), TOMORROW("Tomorrow", "tomorrow"), NEXT7("Next 7 Days", "week"), INBOX("Inbox", "inbox"),
-    ALL("All", "all"), ASSIGNED("Assigned to Me", "assigned"), COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
+    ALL("All", "all"), ASSIGNED("Assigned to Me", "assigned"), SUMMARY("Summary", "summary"),
+    COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
 }
 
 /** How a list's tasks are split into cards. */
@@ -70,7 +71,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH, COUNTDOWNS, STATISTICS, FOCUS_STATS }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -101,6 +102,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val habits = org.opentick.android.ui.habits.HabitsStore(ot.api, prefs, viewModelScope)
     /** Contacts, groups and tags (online only). */
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
+    /** Countdowns, anniversaries and birthdays (online only). */
+    val countdowns = org.opentick.android.ui.countdowns.CountdownsStore(ot.api, prefs, viewModelScope)
+    /** Completion statistics and achievement score (online only). */
+    val statistics = org.opentick.android.ui.stats.StatisticsStore(ot.api, prefs, viewModelScope)
+    /** Focus / Pomodoro session history and stats. */
+    val focus = org.opentick.android.ui.focus.FocusStore(ot.api, prefs, viewModelScope)
+    /** Shared WebView host and import state machine for LinkedIn profiles. */
+    val linkedinHost = org.opentick.android.linkedin.LinkedinWebHost(app)
+    val linkedin = org.opentick.android.ui.people.LinkedinImportStore(
+        reader = linkedinHost,
+        backend = org.opentick.android.ui.people.ApiLinkedinBackend(ot.api),
+        prefs = prefs,
+        scope = viewModelScope,
+        pendingFile = java.io.File(app.filesDir, "linkedin-pending.json"),
+        isOnline = {
+            val cm = app.getSystemService(ConnectivityManager::class.java)
+            cm?.activeNetwork != null
+        },
+        onContactSaved = { id, photoSaved -> people.onLinkedinSaved(id, photoSaved) },
+        onCsvImported = { people.load() },
+    )
 
     val data: StateFlow<Data> = combine(repo.allProjects, repo.allLabels, repo.allTasks) { p, l, t -> Data(p, l, t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Data())
@@ -149,6 +171,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             combine(habits.habits, habits.loaded) { h, loaded -> h.takeIf { loaded } }
                 .collect { h -> if (h != null) ot.habitWidgets.publish(h) }
         }
+        // Keep Countdowns and Focus home screen widgets in sync with the app.
+        viewModelScope.launch {
+            combine(countdowns.countdowns, countdowns.loaded) { c, loaded -> c.takeIf { loaded } }
+                .collect { c -> if (c != null) ot.countdownWidgets.publish(c) }
+        }
+        viewModelScope.launch {
+            focus.stats.collect { st -> if (st != null) ot.focusWidgets.publish(st) }
+        }
         // Subscribed calendars that failed (e.g. while the phone slept) load
         // again as soon as the app is back in front or the connection is back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
@@ -158,6 +188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
         runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
+        linkedinHost.destroyWebView()
     }
 
     fun sync() = viewModelScope.launch { repo.sync() }
@@ -181,7 +212,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun groupMode(sel: ListSel): GroupMode = when (sel) {
         is ListSel.Smart -> when (sel.kind) {
             SmartList.TODAY, SmartList.TOMORROW, SmartList.ALL, SmartList.ASSIGNED -> GroupMode.LIST
-            SmartList.NEXT7, SmartList.COMPLETED, SmartList.WONT_DO -> GroupMode.DATE
+            SmartList.NEXT7, SmartList.SUMMARY, SmartList.COMPLETED, SmartList.WONT_DO -> GroupMode.DATE
             SmartList.INBOX -> GroupMode.NONE
         }
         is ListSel.Project -> if (data.value.children.containsKey(sel.id)) GroupMode.LIST else GroupMode.NONE
@@ -491,12 +522,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.updateTask(taskId) { it.copy(labelIds = joinIds(ids)) }
     }
 
-    fun createProject(title: String, color: String) = viewModelScope.launch {
-        val id = repo.createProject(title, color)
+    fun createProject(title: String, color: String, parentServerId: Long? = null) = viewModelScope.launch {
+        val id = repo.createProject(title, color, parentServerId)
         selection.value = ListSel.Project(id)
     }
 
-    fun updateProject(id: Long, title: String, color: String) = viewModelScope.launch { repo.updateProject(id, title, color) }
+    fun updateProject(id: Long, title: String, color: String, parentServerId: Long? = null) = viewModelScope.launch {
+        repo.updateProject(id, title, color, parentServerId)
+    }
+
+    fun createSavedFilter(title: String, filter: String) = viewModelScope.launch {
+        if (prefs.mode.value != AccountMode.SERVER) {
+            message.value = "Sign in to an OpenTick server to create saved filters."
+            return@launch
+        }
+        try {
+            withContext(Dispatchers.IO) { ot.api.createSavedFilter(title, filter) }
+            repo.sync()
+            message.value = "Saved filter created"
+        } catch (e: Exception) {
+            message.value = e.message ?: "Couldn't create filter"
+        }
+    }
+
+    fun deleteSavedFilter(projectId: Long) = viewModelScope.launch {
+        if (prefs.mode.value != AccountMode.SERVER) return@launch
+        val filterId = -projectId
+        if (filterId <= 0L) return@launch
+        try {
+            withContext(Dispatchers.IO) { ot.api.deleteSavedFilter(filterId) }
+            if (selection.value == ListSel.Filter(projectId)) selection.value = ListSel.Smart(SmartList.TODAY)
+            repo.sync()
+        } catch (e: Exception) {
+            message.value = e.message ?: "Couldn't delete filter"
+        }
+    }
+
+    // ─── Batch task actions ────────────────────────────────────────────
+
+    fun batchComplete(ids: Set<Long>) = viewModelScope.launch {
+        for (id in ids) repo.setDone(id, true)
+        message.value = "Completed ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchSetDueDate(ids: Set<Long>, dueMs: Long?) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(dueDate = dueMs) }
+        message.value = "Updated date for ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchSetPriority(ids: Set<Long>, priority: Int) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(priority = priority) }
+        message.value = "Updated priority for ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchMoveToProject(ids: Set<Long>, projectId: Long) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(projectId = projectId) }
+        message.value = "Moved ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchDelete(ids: Set<Long>) = viewModelScope.launch {
+        for (id in ids) repo.deleteTask(id)
+        message.value = "Deleted ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
 
     fun deleteProject(id: Long) = viewModelScope.launch {
         repo.deleteProject(id)
@@ -557,6 +644,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() = viewModelScope.launch {
+        linkedin.disconnect()
+        countdowns.clear()
+        statistics.clear()
+        focus.clear()
+        org.opentick.android.ui.focus.FocusAudio.stop()
         auth.signOut()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)

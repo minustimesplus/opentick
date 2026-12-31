@@ -3,11 +3,15 @@ package org.opentick.android.ui.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,14 +31,17 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
@@ -59,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +87,7 @@ import org.opentick.android.ui.components.Avatar
 import org.opentick.android.ui.components.PageHeader
 import org.opentick.android.ui.components.SettingsRow
 import org.opentick.android.ui.theme.Accent
+import org.opentick.android.ui.theme.ColorSeries
 import org.opentick.android.ui.theme.Green
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.MinusRed
@@ -137,13 +146,17 @@ fun SettingsScreen(vm: MainViewModel, onSignIn: () -> Unit) {
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.count)
         }
-        SettingsCard { SettingsRow(Icons.Filled.GridView, Accent, "Tab Bar") { vm.open(Page.TAB_BAR) } }
+        SettingsCard {
+            SettingsRow(Icons.Filled.GridView, Accent, "Tab Bar") { vm.open(Page.TAB_BAR) }
+            SettingsRow(Icons.Filled.BarChart, Green, "Statistics & Achievement") { vm.open(Page.STATISTICS) }
+        }
         SettingsCard {
             SettingsRow(Icons.Filled.FormatPaint, Accent, "Appearance") { vm.open(Page.APPEARANCE) }
             SettingsRow(Icons.Filled.Schedule, Accent, "Date & Time") { vm.open(Page.DATE_TIME) }
             SettingsRow(Icons.Filled.MusicNote, Accent, "Sounds & Notifications") { vm.open(Page.NOTIFICATIONS) }
             SettingsRow(Icons.Filled.Timer, Accent, "Pomodoro") { vm.open(Page.POMO_SETTINGS) }
             SettingsRow(Icons.AutoMirrored.Filled.FormatListBulleted, Accent, "General") { vm.open(Page.GENERAL) }
+            SettingsRow(Icons.Filled.People, Accent, "People & LinkedIn") { vm.open(Page.PEOPLE_SETTINGS) }
         }
         SettingsCard {
             SettingsRow(Icons.Filled.CloudSync, Green, if (mode == AccountMode.SERVER) "Account & Sync" else "Sign In & Sync") {
@@ -242,12 +255,86 @@ private fun TabRow(tab: Tab, action: @Composable () -> Unit, handle: Modifier) {
 
 // ─── Other pages ──────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceSettings(vm: MainViewModel) {
     val theme by vm.prefs.theme.collectAsState()
+    val colorKey by vm.prefs.themeColor.collectAsState()
+    val strike by vm.prefs.completedStrike.collectAsState()
+    val p = LocalExtra.current
     SettingsPage("Appearance", vm::back) {
+        Label("Theme Mode")
         SettingsCard {
             listOf("System Default", "Light", "Dark").forEachIndexed { i, name -> RadioRow(name, theme == i) { vm.prefs.setTheme(i) } }
+        }
+
+        Label("Color Series")
+        SettingsCard {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                maxItemsInEachRow = 4,
+            ) {
+                for (series in ColorSeries.entries) {
+                    val selected = colorKey == series.key
+                    Column(
+                        modifier = Modifier
+                            .width(68.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { vm.prefs.setThemeColor(series.key) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(series.swatchStart, series.swatchEnd)))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) p.accent else p.divider,
+                                    shape = RoundedCornerShape(14.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (series == ColorSeries.DEFAULT) p.accent else Color.White.copy(alpha = 0.92f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        null,
+                                        tint = if (series == ColorSeries.DEFAULT) Color.White else series.tint,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            series.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) p.accent else p.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        Label("Display")
+        SettingsCard {
+            SwitchRow(
+                "Strikethrough completed tasks",
+                "Cross out completed task titles across lists.",
+                strike,
+            ) { vm.prefs.setCompletedStrike(it) }
         }
     }
 }
@@ -303,10 +390,14 @@ fun NotificationSettings(vm: MainViewModel) {
 fun PomoSettings(vm: MainViewModel) {
     var focus by remember { mutableIntStateOf(vm.prefs.focusMinutes) }
     var brk by remember { mutableIntStateOf(vm.prefs.breakMinutes) }
+    var longBrk by remember { mutableIntStateOf(vm.prefs.longBreakMinutes) }
+    var every by remember { mutableIntStateOf(vm.prefs.longBreakEvery) }
     SettingsPage("Pomodoro", vm::back) {
         SettingsCard {
             Stepper("Pomo duration", focus, 5..120, 5) { focus = it; vm.prefs.focusMinutes = it }
-            Stepper("Break duration", brk, 1..60, 1) { brk = it; vm.prefs.breakMinutes = it }
+            Stepper("Short break", brk, 1..60, 1) { brk = it; vm.prefs.breakMinutes = it }
+            Stepper("Long break", longBrk, 5..60, 5) { longBrk = it; vm.prefs.longBreakMinutes = it }
+            Stepper("Long break interval", every, 1..12, 1, unit = "pomos") { every = it; vm.prefs.longBreakEvery = it }
         }
     }
 }
@@ -314,7 +405,7 @@ fun PomoSettings(vm: MainViewModel) {
 /** Smart lists the phone has, by web key (web Settings > Smart List). */
 private val PHONE_SMART_LISTS = listOf(
     "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "assigned" to "Assigned to Me", "inbox" to "Inbox",
-    "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
+    "summary" to "Summary", "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
 )
 
 @Composable
@@ -342,9 +433,18 @@ fun GeneralSettings(vm: MainViewModel) {
             }
         }
         Text(
-            "Shared with the web and desktop apps. Summary and saved filters are set there.",
+            "Shared with the web and desktop apps. Saved filters are set there.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
+        if (vm.prefs.mode.collectAsState().value == AccountMode.SERVER) {
+            var voiceSend by remember { mutableStateOf(vm.prefs.voiceSendTasks) }
+            Label("Voice input")
+            SettingsCard {
+                SwitchRow("Add dictated tasks automatically", "When off, the transcript stays in the field so you can edit it first.", voiceSend) {
+                    voiceSend = it; vm.prefs.voiceSendTasks = it
+                }
+            }
+        }
     }
 }
 
@@ -476,12 +576,12 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 @Composable
-private fun Stepper(title: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
+private fun Stepper(title: String, value: Int, range: IntRange, step: Int, unit: String = "min", onChange: (Int) -> Unit) {
     val p = LocalExtra.current
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontSize = 16.sp, color = p.text)
         TextButton(onClick = { onChange((value - step).coerceIn(range)) }) { Text("−", fontSize = 18.sp, color = Accent) }
-        Text("$value min", color = p.text)
+        Text("$value $unit", color = p.text)
         TextButton(onClick = { onChange((value + step).coerceIn(range)) }) { Text("+", fontSize = 18.sp, color = Accent) }
     }
 }

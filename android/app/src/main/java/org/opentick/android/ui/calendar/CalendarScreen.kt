@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -95,6 +96,8 @@ fun CalendarScreen(vm: MainViewModel) {
     var viewMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var addAt by remember { mutableStateOf<Pair<LocalDate, LocalTime?>?>(null) }
+    var slotChoice by remember { mutableStateOf<Pair<LocalDate, LocalTime>?>(null) }
+    var arrangeAt by remember { mutableStateOf<Pair<LocalDate, LocalTime?>?>(null) }
     var openEvent by remember { mutableStateOf<ExtEvent?>(null) }
     var calendarsSheet by remember { mutableStateOf(false) }
     val onItem: (CalItem) -> Unit = { item -> item.task?.let { vm.openTaskId.value = it.id } ?: item.event?.let { openEvent = it } }
@@ -157,6 +160,9 @@ fun CalendarScreen(vm: MainViewModel) {
     Box(Modifier.fillMaxSize().background(p.page)) {
         Column(Modifier.fillMaxSize()) {
             PageHeader(title, actions = {
+                IconButton(onClick = { arrangeAt = (if (view == CalView.DAY) strip.leading else anchor) to null }) {
+                    Icon(Icons.Outlined.EventAvailable, "Arrange tasks", tint = p.icon, modifier = Modifier.size(25.dp))
+                }
                 IconButton(onClick = { goToday() }) {
                     Icon(Icons.Outlined.CalendarMonth, "Go to today", tint = p.icon, modifier = Modifier.size(27.dp))
                 }
@@ -207,7 +213,7 @@ fun CalendarScreen(vm: MainViewModel) {
                     CalView.WEEK, CalView.THREE_DAY, CalView.DAY -> Timeline(
                         strip, data, showCompleted, events, scroll,
                         onItem = onItem,
-                        onSlot = { d, t -> addAt = d to t },
+                        onSlot = { d, t -> slotChoice = d to t },
                         onDay = { d -> if (view != CalView.DAY) setView(CalView.DAY, d) },
                         nightCollapsed = !expandNight,
                         onNightCollapsed = { vm.prefs.setCalendarExpandNight(!it) },
@@ -228,6 +234,37 @@ fun CalendarScreen(vm: MainViewModel) {
     openEvent?.let { EventSheet(it) { openEvent = null } }
     if (calendarsSheet) {
         CalendarsSheet(vm.feeds, hiddenCalendars, onToggle = { id, hide -> vm.prefs.setCalendarHidden(id, hide) }, onDismiss = { calendarsSheet = false })
+    }
+
+    slotChoice?.let { (date, time) ->
+        val count = remember(data.tasks) { arrangeTaskLists(data.tasks, today()).total }
+        SlotActionSheet(
+            date = date,
+            time = time,
+            unscheduledCount = count,
+            onNewTask = { addAt = date to time },
+            onScheduleExisting = { arrangeAt = date to time },
+            onDismiss = { slotChoice = null },
+        )
+    }
+
+    arrangeAt?.let { (date, time) ->
+        ArrangeTasksSheet(
+            data = data,
+            initialDate = date,
+            initialTime = time,
+            onSchedule = { task, block ->
+                vm.update(task.id) {
+                    it.copy(
+                        startDate = block.startDate,
+                        endDate = block.endDate,
+                        dueDate = block.dueDate,
+                    )
+                }
+                vm.message.value = "Scheduled \"${task.title}\""
+            },
+            onDismiss = { arrangeAt = null },
+        )
     }
 
     addAt?.let { (date, time) ->

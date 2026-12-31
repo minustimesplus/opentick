@@ -60,6 +60,22 @@ class Prefs(context: Context) {
         _theme.value = v
     }
 
+    /** Color Series key matching web/src/lib/theme.ts ("default", "sky", "turquoise", …). */
+    private val _themeColor = MutableStateFlow(sp.getString("theme_color", "default") ?: "default")
+    val themeColor: StateFlow<String> = _themeColor
+    fun setThemeColor(v: String) {
+        sp.edit().putString("theme_color", v).apply()
+        _themeColor.value = v
+    }
+
+    /** Whether completed tasks show strikethrough text (Settings → Appearance). */
+    private val _completedStrike = MutableStateFlow(sp.getBoolean("completed_strike", false))
+    val completedStrike: StateFlow<Boolean> = _completedStrike
+    fun setCompletedStrike(v: Boolean) {
+        sp.edit().putBoolean("completed_strike", v).apply()
+        _completedStrike.value = v
+    }
+
     private val _showCompleted = MutableStateFlow(sp.getBoolean("show_completed", false))
     val showCompleted: StateFlow<Boolean> = _showCompleted
     fun setShowCompleted(v: Boolean) {
@@ -71,6 +87,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("reminders", true)
         set(v) = sp.edit().putBoolean("reminders", v).apply()
 
+    /** Add a new task as soon as its dictation is transcribed (Settings → General). */
+    var voiceSendTasks: Boolean
+        get() = sp.getBoolean("voice_send_tasks", true)
+        set(v) = sp.edit().putBoolean("voice_send_tasks", v).apply()
+
     var focusMinutes: Int
         get() = sp.getInt("focus_minutes", 25)
         set(v) = sp.edit().putInt("focus_minutes", v).apply()
@@ -78,6 +99,29 @@ class Prefs(context: Context) {
     var breakMinutes: Int
         get() = sp.getInt("break_minutes", 5)
         set(v) = sp.edit().putInt("break_minutes", v).apply()
+
+    var longBreakMinutes: Int
+        get() = sp.getInt("long_break_minutes", 15)
+        set(v) = sp.edit().putInt("long_break_minutes", v).apply()
+
+    var longBreakEvery: Int
+        get() = sp.getInt("long_break_every", 4)
+        set(v) = sp.edit().putInt("long_break_every", v).apply()
+
+    private val _focusSound = stringFlow("focus_sound", "none")
+    val focusSound: StateFlow<String> = _focusSound
+    fun setFocusSound(v: String) {
+        sp.edit().putString("focus_sound", v).apply()
+        _focusSound.value = v
+    }
+
+    private val _focusSoundVolume = MutableStateFlow(sp.getFloat("focus_sound_volume", 0.45f))
+    val focusSoundVolume: StateFlow<Float> = _focusSoundVolume
+    fun setFocusSoundVolume(v: Float) {
+        val clamped = v.coerceIn(0f, 1f)
+        sp.edit().putFloat("focus_sound_volume", clamped).apply()
+        _focusSoundVolume.value = clamped
+    }
 
     /** Install app updates in the background when Android allows it (Settings → About). */
     var autoUpdate: Boolean
@@ -173,6 +217,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("ignored_phone_matches", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("ignored_phone_matches", v).apply()
 
+    /** A shared LinkedIn profile URL waiting for login or 2FA restoration. */
+    var pendingLinkedinUrl: String?
+        get() = sp.getString("pending_linkedin_url", null)
+        set(v) = sp.edit().putString("pending_linkedin_url", v).apply()
+
     /** Ids of reminder alarms currently scheduled, so they can be cancelled. */
     var scheduledReminders: Set<String>
         get() = sp.getStringSet("scheduled_reminders", emptySet()) ?: emptySet()
@@ -189,7 +238,7 @@ class Prefs(context: Context) {
             .remove("server_url").remove("access_token").remove("refresh_token")
             .remove("username").remove("display_name").remove("last_sync")
             .remove("views").remove("views_snapshot").remove("hidden_calendars")
-            .remove("ignored_phone_matches")
+            .remove("ignored_phone_matches").remove("pending_linkedin_url")
             .apply()
         _views.value = Views()
         _hiddenCalendars.value = emptySet()

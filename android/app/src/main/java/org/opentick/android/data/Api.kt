@@ -390,22 +390,22 @@ class Api(private val prefs: Prefs) {
 
     // ─── Authenticated ─────────────────────────────────────────────────
 
-    private fun send(method: String, path: String, body: JsonElement?, merge: Boolean): String {
+    private fun send(method: String, path: String, body: JsonElement?, merge: Boolean, client: OkHttpClient = http): String {
         val rb = body?.toString()?.toRequestBody(if (merge) mergeType else jsonType)
-        return String(sendRaw(method, path, rb), Charsets.UTF_8)
+        return String(sendRaw(method, path, rb, client), Charsets.UTF_8)
     }
 
     /** Sends any body (JSON, multipart) and returns the raw response bytes, refreshing the session on 401. */
-    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?): ByteArray {
+    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?, client: OkHttpClient = http): ByteArray {
         var token = prefs.accessToken ?: throw AuthExpiredException()
         if (tokenExpiresSoon(token) && prefs.refreshToken != null) {
             if (refresh(token)) token = prefs.accessToken!!
         }
-        var res = execute(method, path, body, token)
+        var res = execute(method, path, body, token, client)
         if (res.code == 401) {
             res.close()
             if (!refresh(token)) throw AuthExpiredException()
-            res = execute(method, path, body, prefs.accessToken!!)
+            res = execute(method, path, body, prefs.accessToken!!, client)
             if (res.code == 401) {
                 res.close()
                 throw AuthExpiredException()
@@ -418,14 +418,14 @@ class Api(private val prefs: Prefs) {
         }
     }
 
-    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String): Response {
+    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String, client: OkHttpClient = http): Response {
         val rb = body ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody(null) else null
         val req = Request.Builder().url(base() + path)
             .method(method, rb)
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .build()
-        return http.newCall(req).execute()
+        return client.newCall(req).execute()
     }
 
     private fun errorMessage(text: String, code: Int): String = runCatching {
@@ -460,12 +460,20 @@ class Api(private val prefs: Prefs) {
     fun tasks(filter: String, maxPages: Int = 50): List<ApiTask> =
         getAll("/tasks", "filter=" + java.net.URLEncoder.encode(filter, "UTF-8") + "&format=markdown", maxPages)
 
-    fun createProject(title: String, hexColor: String): ApiProject = json.decodeFromString(
-        send("POST", "/projects", buildJsonObject { put("title", title); put("hex_color", hexColor) }, false),
+    fun createProject(title: String, hexColor: String, parentProjectId: Long = 0): ApiProject = json.decodeFromString(
+        send("POST", "/projects", buildJsonObject {
+            put("title", title)
+            put("hex_color", hexColor)
+            if (parentProjectId > 0) put("parent_project_id", parentProjectId)
+        }, false),
     )
 
-    fun updateProject(id: Long, title: String, hexColor: String): ApiProject = json.decodeFromString(
-        send("PATCH", "/projects/$id", buildJsonObject { put("title", title); put("hex_color", hexColor) }, true),
+    fun updateProject(id: Long, title: String, hexColor: String, parentProjectId: Long? = null): ApiProject = json.decodeFromString(
+        send("PATCH", "/projects/$id", buildJsonObject {
+            put("title", title)
+            put("hex_color", hexColor)
+            if (parentProjectId != null) put("parent_project_id", parentProjectId)
+        }, true),
     )
 
     fun deleteProject(id: Long) {
@@ -538,6 +546,12 @@ class Api(private val prefs: Prefs) {
     /** An attachment's bytes. */
     fun attachment(taskId: Long, attachmentId: Long): ByteArray = sendRaw("GET", "/tasks/$taskId/attachments/$attachmentId", null)
 
+    fun transcribe(audio: ByteArray): String {
+        val body = audio.toRequestBody("application/octet-stream".toMediaType())
+        val response = sendRaw("POST", "/voice/transcribe", body)
+        return json.parseToJsonElement(response.decodeToString()).jsonObject.getValue("text").jsonPrimitive.content
+    }
+
     fun uploadAttachment(taskId: Long, name: String, bytes: ByteArray, mime: String) {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("files", name, bytes.toRequestBody(mime.toMediaType()))
@@ -551,6 +565,23 @@ class Api(private val prefs: Prefs) {
 
     /** The open tasks a saved filter matches, through its list view (web loadSavedFilterTasks). */
     fun savedFilterTasks(f: SavedFilter): List<ApiTask> = getAll("/projects/${f.projectId}/views/${f.viewId}/tasks", maxPages = 5)
+
+    fun createSavedFilter(title: String, filter: String, description: String = "") {
+        send(
+            "POST",
+            "/filters",
+            buildJsonObject {
+                put("title", title.trim())
+                put("description", description)
+                put("filters", buildJsonObject { put("filter", filter.trim()) })
+            },
+            false,
+        )
+    }
+
+    fun deleteSavedFilter(filterId: Long) {
+        send("DELETE", "/filters/$filterId", null, false)
+    }
 
     /** Deleted tasks the server keeps for a while (online only). */
     fun trash(): List<ApiTask> = getAll("/tasks/trash", "format=markdown", maxPages = 10)
@@ -739,6 +770,94 @@ class Api(private val prefs: Prefs) {
 
     fun deleteContactTag(id: Long) {
         send("DELETE", "/contact-tags/$id", null, false)
+    }
+
+    // ─── LinkedIn import (People, online only) ─────────────────────────
+
+    /** Finds an existing contact by LinkedIn URL (trying decoded & encoded spellings), or null on 404. */
+    fun linkedinLookup(url: String): ApiLinkedinMatch? {
+        for (candidate in org.opentick.android.linkedin.LinkedinUrl.lookupCandidates(url)) {
+            val encoded = java.net.URLEncoder.encode(candidate, "UTF-8")
+            try {
+                return json.decodeFromString(send("GET", "/contacts/linkedin/lookup?url=$encoded", null, false))
+            } catch (e: ApiException) {
+                if (e.status != 404) throw e
+            }
+        }
+        return null
+    }
+
+    /** Previews merging a read LinkedIn profile without writing to the database. */
+    fun linkedinPreview(body: JsonObject): ApiLinkedinPreview =
+        json.decodeFromString(send("POST", "/contacts/linkedin/profiles/preview", body, false))
+
+    /** Saves a read LinkedIn profile into a matching (or newly created) contact. */
+    fun linkedinSave(body: JsonObject): ApiLinkedinOutcome =
+        json.decodeFromString(send("POST", "/contacts/linkedin/profiles", body, false))
+
+    /** Returns how many contacts still lack experience or education. */
+    fun linkedinQueue(): ApiLinkedinQueue =
+        json.decodeFromString(send("GET", "/contacts/linkedin/queue?limit=1", null, false))
+
+    /** Imports a LinkedIn Connections.csv export (uses a longer read timeout for large files). */
+    fun importLinkedinCsv(csv: String): ApiLinkedinCsvResult {
+        val longClient = http.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
+        return json.decodeFromString(
+            send("POST", "/contacts/import/linkedin-csv", buildJsonObject { put("csv", csv) }, false, longClient),
+        )
+    }
+
+    // ─── Countdowns & user statistics (online only) ────────────────────
+
+    fun countdowns(): List<ApiCountdown> = getAll("/countdowns")
+
+    fun createCountdown(fields: JsonObject): ApiCountdown =
+        json.decodeFromString(send("POST", "/countdowns", fields, false))
+
+    fun updateCountdown(id: Long, patch: JsonObject): ApiCountdown =
+        json.decodeFromString(send("PATCH", "/countdowns/$id", patch, true))
+
+    fun deleteCountdown(id: Long) {
+        send("DELETE", "/countdowns/$id", null, false)
+    }
+
+    fun userStatistics(
+        timezone: String,
+        weekStart: Int,
+        days: Int = 30,
+        weeks: Int = 12,
+        months: Int = 12,
+    ): ApiUserStatistics {
+        val tz = java.net.URLEncoder.encode(timezone, "UTF-8")
+        return json.decodeFromString(
+            send("GET", "/user/statistics?timezone=$tz&week_start=$weekStart&days=$days&weeks=$weeks&months=$months", null, false),
+        )
+    }
+
+    // ─── Focus / Pomodoro sessions (online) ────────────────────────────
+
+    fun focusSessions(from: Instant? = null, to: Instant? = null, taskId: Long = 0, maxPages: Int = 5): List<ApiFocusSession> {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val parts = mutableListOf<String>()
+        if (from != null) parts += "from=${enc(from.toString())}"
+        if (to != null) parts += "to=${enc(to.toString())}"
+        if (taskId > 0) parts += "task_id=$taskId"
+        return getAll("/focus-sessions", parts.joinToString("&"), maxPages = maxPages)
+    }
+
+    fun createFocusSession(fields: JsonObject): ApiFocusSession =
+        json.decodeFromString(send("POST", "/focus-sessions", fields, false))
+
+    fun updateFocusSession(id: Long, patch: JsonObject): ApiFocusSession =
+        json.decodeFromString(send("PATCH", "/focus-sessions/$id", patch, true))
+
+    fun deleteFocusSession(id: Long) {
+        send("DELETE", "/focus-sessions/$id", null, false)
+    }
+
+    fun focusStats(days: Int = 30, timezone: String): ApiFocusStats {
+        val tz = java.net.URLEncoder.encode(timezone, "UTF-8")
+        return json.decodeFromString(send("GET", "/focus-sessions/stats?days=$days&timezone=$tz", null, false))
     }
 
     // ─── AI agents (Settings > AI features on the web) ─────────────────

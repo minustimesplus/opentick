@@ -1,4 +1,10 @@
 <resources>
+    <string name="dictate">Dictate</string>
+    <string name="voice_info">AssemblyAI · EU · 5 min limit</string>
+    <string name="voice_finish">Finish and transcribe</string>
+    <string name="voice_wait">Transcribing…</string>
+    <string name="voice_error">Could not transcribe. Check your connection and try again.</string>
+    <string name="voice_mic">Could not record. Check microphone access and try again.</string>
     <string name="app_name">OpenTick</string>
 
     <!-- Home screen widgets -->
@@ -14,4 +20,8 @@
     <string name="widget_today_habits_desc">Today\'s habits; tap one to check in.</string>
     <string name="widget_weekly_habits">Weekly Habits</string>
     <string name="widget_weekly_habits_desc">How your habits went this week.</string>
+    <string name="widget_countdowns">Countdowns</string>
+    <string name="widget_countdowns_desc">Upcoming countdowns, birthdays, and anniversaries.</string>
+    <string name="widget_focus">Focus</string>
+    <string name="widget_focus_desc">Today\'s pomos, focus time, and quick timer launch.</string>
 </resources>
