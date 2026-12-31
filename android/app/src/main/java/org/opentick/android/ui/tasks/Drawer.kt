@@ -4,8 +4,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.opentick.android.data.AccountMode
 import org.opentick.android.data.ProjectEntity
 import org.opentick.android.ui.ListSel
 import org.opentick.android.ui.MainViewModel
@@ -105,7 +109,9 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var creatingList by remember { mutableStateOf(false) }
     var creatingTag by remember { mutableStateOf(false) }
+    var creatingFilter by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    val accountMode by vm.prefs.mode.collectAsState()
     var menuFor by remember { mutableStateOf<Any?>(null) }
     var tagsOpen by rememberSaveable { mutableStateOf(false) }
     val openFolders = remember { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
@@ -206,14 +212,23 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                         item(key = "p${proj.id}") { ProjectItem(proj, counts, sel, false, menuFor, { menuFor = it }, { editing = it }, vm, ::pick) }
                     }
                 }
-                // Saved filters (made on the web); the server evaluates them, so they need a connection.
+                // Saved filters; the server evaluates them, so they need a connection.
                 if (filters.isNotEmpty()) {
                     item { DrawerDivider() }
                     items(filters, key = { "f${it.projectId}" }) { f ->
-                        DrawerItem(
-                            { Icon(Icons.Outlined.FilterAlt, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) },
-                            f.title, null, sel == ListSel.Filter(f.projectId),
-                        ) { pick(ListSel.Filter(f.projectId)) }
+                        Box {
+                            DrawerItem(
+                                { Icon(Icons.Outlined.FilterAlt, null, tint = p.icon.copy(alpha = 0.85f), modifier = Modifier.size(23.dp)) },
+                                f.title, null, sel == ListSel.Filter(f.projectId),
+                                onLongClick = { menuFor = f },
+                            ) { pick(ListSel.Filter(f.projectId)) }
+                            DropdownMenu(menuFor == f, { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete filter", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { vm.deleteSavedFilter(f.projectId); menuFor = null },
+                                )
+                            }
+                        }
                     }
                 }
                 if ("completed" in smart || "wontDo" in smart || "trash" in smart) item { DrawerDivider() }
@@ -242,6 +257,9 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                     DropdownMenu(addMenu, { addMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = p.card) {
                         DropdownMenuItem(text = { Text("List") }, onClick = { addMenu = false; creatingList = true })
                         DropdownMenuItem(text = { Text("Tag") }, onClick = { addMenu = false; creatingTag = true })
+                        if (accountMode == AccountMode.SERVER) {
+                            DropdownMenuItem(text = { Text("Filter") }, onClick = { addMenu = false; creatingFilter = true })
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -251,15 +269,28 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
     }
 
     if (creatingList || editing != null) {
+        val folders = remember(data.topLevel, editing) {
+            data.topLevel.filter { it.serverId != null && it.id != editing?.id }
+        }
         ListDialog(
             initial = editing,
-            onSave = { title, color ->
+            folders = folders,
+            onSave = { title, color, parentServerId ->
                 val e = editing
-                if (e != null) vm.updateProject(e.id, title, color) else vm.createProject(title, color)
+                if (e != null) vm.updateProject(e.id, title, color, parentServerId) else vm.createProject(title, color, parentServerId)
                 creatingList = false; editing = null
                 if (e == null) onPicked()
             },
             onDismiss = { creatingList = false; editing = null },
+        )
+    }
+    if (creatingFilter) {
+        FilterDialog(
+            onSave = { title, query ->
+                vm.createSavedFilter(title, query)
+                creatingFilter = false
+            },
+            onDismiss = { creatingFilter = false },
         )
     }
     if (creatingTag) {
@@ -353,19 +384,51 @@ private fun DrawerItem(
 }
 
 @Composable
-private fun ListDialog(initial: ProjectEntity?, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+private fun ListDialog(
+    initial: ProjectEntity?,
+    folders: List<ProjectEntity>,
+    onSave: (String, String, Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalExtra.current
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var color by remember { mutableStateOf(initial?.hexColor ?: "") }
+    var parentServerId by remember { mutableStateOf(initial?.parentServerId) }
+    var folderMenu by remember { mutableStateOf(false) }
+    val folderName = remember(parentServerId, folders) {
+        folders.firstOrNull { it.serverId == parentServerId }?.let { splitEmoji(it.title).second } ?: "None (Top-level)"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add List" else "Edit List") },
         text = {
             Column {
                 OutlinedTextField(title, { title = it }, singleLine = true, placeholder = { Text("Name (start with an emoji for an icon)") }, modifier = Modifier.fillMaxWidth())
+                if (folders.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Box {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.page).clickable { folderMenu = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Folder", fontSize = 13.sp, color = p.textSecondary, modifier = Modifier.weight(1f))
+                            Text(folderName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+                        }
+                        DropdownMenu(folderMenu, { folderMenu = false }, containerColor = p.card) {
+                            DropdownMenuItem(text = { Text("None (Top-level)") }, onClick = { parentServerId = null; folderMenu = false })
+                            for (f in folders) {
+                                DropdownMenuItem(
+                                    text = { Text(splitEmoji(f.title).second) },
+                                    onClick = { parentServerId = f.serverId; folderMenu = false },
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (c in LIST_COLORS) {
-                        val col = if (c.isEmpty()) LocalExtra.current.divider else parseHex(c)
+                        val col = if (c.isEmpty()) p.divider else parseHex(c)
                         Box(
                             Modifier.size(24.dp).clip(CircleShape).background(col).clickable { color = c }
                                 .then(if (color.removePrefix("#") == c) Modifier.padding(7.dp).clip(CircleShape).background(Color.White) else Modifier),
@@ -374,7 +437,60 @@ private fun ListDialog(initial: ProjectEntity?, onSave: (String, String) -> Unit
                 }
             }
         },
-        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { onSave(title, color) }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { onSave(title, color, parentServerId) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterDialog(onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalExtra.current
+    var title by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(FilterPreset.HIGH_PRIORITY.query) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Saved Filter") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    title,
+                    { title = it },
+                    singleLine = true,
+                    placeholder = { Text("Filter name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Presets", fontSize = 12.sp, color = p.textTertiary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (preset in FilterPreset.entries) {
+                        val on = query == preset.query
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (on) p.accent.copy(alpha = 0.14f) else p.page)
+                                .clickable {
+                                    query = preset.query
+                                    if (title.isBlank()) title = preset.label
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                        ) {
+                            Text(preset.label, fontSize = 12.sp, color = if (on) p.accent else p.textSecondary)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    query,
+                    { query = it },
+                    maxLines = 3,
+                    placeholder = { Text("Filter query (e.g. priority >= 3)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank() && query.isNotBlank(), onClick = { onSave(title, query) }) {
+                Text("Save")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -514,12 +514,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.updateTask(taskId) { it.copy(labelIds = joinIds(ids)) }
     }
 
-    fun createProject(title: String, color: String) = viewModelScope.launch {
-        val id = repo.createProject(title, color)
+    fun createProject(title: String, color: String, parentServerId: Long? = null) = viewModelScope.launch {
+        val id = repo.createProject(title, color, parentServerId)
         selection.value = ListSel.Project(id)
     }
 
-    fun updateProject(id: Long, title: String, color: String) = viewModelScope.launch { repo.updateProject(id, title, color) }
+    fun updateProject(id: Long, title: String, color: String, parentServerId: Long? = null) = viewModelScope.launch {
+        repo.updateProject(id, title, color, parentServerId)
+    }
+
+    fun createSavedFilter(title: String, filter: String) = viewModelScope.launch {
+        if (prefs.mode.value != AccountMode.SERVER) {
+            message.value = "Sign in to an OpenTick server to create saved filters."
+            return@launch
+        }
+        try {
+            withContext(Dispatchers.IO) { ot.api.createSavedFilter(title, filter) }
+            repo.sync()
+            message.value = "Saved filter created"
+        } catch (e: Exception) {
+            message.value = e.message ?: "Couldn't create filter"
+        }
+    }
+
+    fun deleteSavedFilter(projectId: Long) = viewModelScope.launch {
+        if (prefs.mode.value != AccountMode.SERVER) return@launch
+        val filterId = -projectId
+        if (filterId <= 0L) return@launch
+        try {
+            withContext(Dispatchers.IO) { ot.api.deleteSavedFilter(filterId) }
+            if (selection.value == ListSel.Filter(projectId)) selection.value = ListSel.Smart(SmartList.TODAY)
+            repo.sync()
+        } catch (e: Exception) {
+            message.value = e.message ?: "Couldn't delete filter"
+        }
+    }
+
+    // ─── Batch task actions ────────────────────────────────────────────
+
+    fun batchComplete(ids: Set<Long>) = viewModelScope.launch {
+        for (id in ids) repo.setDone(id, true)
+        message.value = "Completed ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchSetDueDate(ids: Set<Long>, dueMs: Long?) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(dueDate = dueMs) }
+        message.value = "Updated date for ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchSetPriority(ids: Set<Long>, priority: Int) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(priority = priority) }
+        message.value = "Updated priority for ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchMoveToProject(ids: Set<Long>, projectId: Long) = viewModelScope.launch {
+        for (id in ids) repo.updateTask(id) { it.copy(projectId = projectId) }
+        message.value = "Moved ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
+
+    fun batchDelete(ids: Set<Long>) = viewModelScope.launch {
+        for (id in ids) repo.deleteTask(id)
+        message.value = "Deleted ${ids.size} ${if (ids.size == 1) "task" else "tasks"}"
+    }
 
     fun deleteProject(id: Long) = viewModelScope.launch {
         repo.deleteProject(id)

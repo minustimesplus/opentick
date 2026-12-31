@@ -1,5 +1,6 @@
 package org.opentick.android.ui.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -112,6 +114,9 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var addingSection by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    BackHandler(enabled = selecting) { selecting = false; selectedIds = emptySet() }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
     val scope = rememberCoroutineScope()
     val p = LocalExtra.current
@@ -122,6 +127,7 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
     val showCompleted = vm.showCompleted(sel, data)
     val sort = vm.listSort(sel, data)
     val layout = vm.layout(sel, data)
+    LaunchedEffect(sel, layout) { selecting = false; selectedIds = emptySet() }
     val listProject = layoutProject(sel, data)
     LaunchedEffect(listProject, sort, sync is SyncState.Idle) {
         if (sort == ListSort.CUSTOM && listProject != null) vm.loadPositions(listProject)
@@ -139,9 +145,23 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
         }
     }
 
+    val openVisible = remember(all) { all.filter { !it.done } }
     Box(Modifier.fillMaxSize().background(p.page)) {
         Column(Modifier.fillMaxSize()) {
-            PageHeader(
+            if (selecting) {
+                BatchSelectionHeader(
+                    selectedCount = selectedIds.size,
+                    totalCount = openVisible.size,
+                    onClose = { selecting = false; selectedIds = emptySet() },
+                    onSelectAllToggle = {
+                        selectedIds = if (selectedIds.size >= openVisible.size && openVisible.isNotEmpty()) {
+                            emptySet()
+                        } else {
+                            openVisible.map { it.id }.toSet()
+                        }
+                    },
+                )
+            } else PageHeader(
                 vm.title(sel, data),
                 onMenu = onMenu,
                 titleExtra = { Spacer(Modifier.width(8.dp)); SyncIndicator(sync) },
@@ -167,6 +187,11 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                                     for (l in ListLayout.entries) LayoutChip(l, l == layout) { vm.setLayout(sel, l); menu = false }
                                 }
                             }
+                            if (!isCompletedList && layout == ListLayout.LIST) DropdownMenuItem(
+                                text = { Text("Select Tasks") },
+                                leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                                onClick = { selecting = true; selectedIds = emptySet(); menu = false },
+                            )
                             if (!isCompletedList) DropdownMenuItem(
                                 text = { Text(if (showCompleted) "Hide Completed" else "Show Completed") },
                                 leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
@@ -219,15 +244,38 @@ fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () ->
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 110.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        for (g in cards) taskCard(g, collapsed, vm, data, sel, ::delete, drop = drop)
+                        for (g in cards) taskCard(
+                            g, collapsed, vm, data, sel, ::delete,
+                            drop = if (selecting) null else drop,
+                            selecting = selecting,
+                            selectedIds = selectedIds,
+                            onToggleSelect = { id -> selectedIds = toggleSelection(selectedIds, id) },
+                        )
                         if (!isCompletedList && showCompleted && done.isNotEmpty()) {
-                            taskCard(Group("done", "Completed", null, null, null, done), collapsed, vm, data, sel, ::delete, defaultCollapsed = true)
+                            taskCard(
+                                Group("done", "Completed", null, null, null, done), collapsed, vm, data, sel, ::delete,
+                                defaultCollapsed = true,
+                                selecting = selecting,
+                                selectedIds = selectedIds,
+                                onToggleSelect = { id -> selectedIds = toggleSelection(selectedIds, id) },
+                            )
                         }
                     }
                 }
             }
         }
-        if (!isCompletedList) OtFab({ adding = true }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
+        if (selecting) {
+            BatchActionBar(
+                selectedCount = selectedIds.size,
+                projects = data.projects,
+                onComplete = { vm.batchComplete(selectedIds); selecting = false; selectedIds = emptySet() },
+                onDueDate = { ms -> vm.batchSetDueDate(selectedIds, ms); selecting = false; selectedIds = emptySet() },
+                onPriority = { pr -> vm.batchSetPriority(selectedIds, pr); selecting = false; selectedIds = emptySet() },
+                onMove = { pid -> vm.batchMoveToProject(selectedIds, pid); selecting = false; selectedIds = emptySet() },
+                onDelete = { vm.batchDelete(selectedIds); selecting = false; selectedIds = emptySet() },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else if (!isCompletedList) OtFab({ adding = true }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 22.dp))
     }
 
     if (adding) {
@@ -311,6 +359,9 @@ private fun LazyListScope.taskCard(
     onDelete: (TaskEntity) -> Unit,
     defaultCollapsed: Boolean = false,
     drop: RowDrop? = null,
+    selecting: Boolean = false,
+    selectedIds: Set<Long> = emptySet(),
+    onToggleSelect: ((Long) -> Unit)? = null,
 ) {
     item(key = "card-${g.key}") {
         val p = LocalExtra.current
@@ -342,6 +393,9 @@ private fun LazyListScope.taskCard(
                             showProject = sel !is ListSel.Project && (g.key.startsWith("p").not() || g.key == "pinned"),
                             onDelete = onDelete,
                             onDrop = drop,
+                            selecting = selecting,
+                            selectedIds = selectedIds,
+                            onToggleSelect = onToggleSelect,
                         )
                     }
                     // The list's color runs down the left edge of its card.

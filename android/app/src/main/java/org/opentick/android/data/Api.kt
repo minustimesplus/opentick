@@ -458,12 +458,20 @@ class Api(private val prefs: Prefs) {
     fun tasks(filter: String, maxPages: Int = 50): List<ApiTask> =
         getAll("/tasks", "filter=" + java.net.URLEncoder.encode(filter, "UTF-8") + "&format=markdown", maxPages)
 
-    fun createProject(title: String, hexColor: String): ApiProject = json.decodeFromString(
-        send("POST", "/projects", buildJsonObject { put("title", title); put("hex_color", hexColor) }, false),
+    fun createProject(title: String, hexColor: String, parentProjectId: Long = 0): ApiProject = json.decodeFromString(
+        send("POST", "/projects", buildJsonObject {
+            put("title", title)
+            put("hex_color", hexColor)
+            if (parentProjectId > 0) put("parent_project_id", parentProjectId)
+        }, false),
     )
 
-    fun updateProject(id: Long, title: String, hexColor: String): ApiProject = json.decodeFromString(
-        send("PATCH", "/projects/$id", buildJsonObject { put("title", title); put("hex_color", hexColor) }, true),
+    fun updateProject(id: Long, title: String, hexColor: String, parentProjectId: Long? = null): ApiProject = json.decodeFromString(
+        send("PATCH", "/projects/$id", buildJsonObject {
+            put("title", title)
+            put("hex_color", hexColor)
+            if (parentProjectId != null) put("parent_project_id", parentProjectId)
+        }, true),
     )
 
     fun deleteProject(id: Long) {
@@ -549,6 +557,23 @@ class Api(private val prefs: Prefs) {
 
     /** The open tasks a saved filter matches, through its list view (web loadSavedFilterTasks). */
     fun savedFilterTasks(f: SavedFilter): List<ApiTask> = getAll("/projects/${f.projectId}/views/${f.viewId}/tasks", maxPages = 5)
+
+    fun createSavedFilter(title: String, filter: String, description: String = "") {
+        send(
+            "POST",
+            "/filters",
+            buildJsonObject {
+                put("title", title.trim())
+                put("description", description)
+                put("filters", buildJsonObject { put("filter", filter.trim()) })
+            },
+            false,
+        )
+    }
+
+    fun deleteSavedFilter(filterId: Long) {
+        send("DELETE", "/filters/$filterId", null, false)
+    }
 
     /** Deleted tasks the server keeps for a while (online only). */
     fun trash(): List<ApiTask> = getAll("/tasks/trash", "format=markdown", maxPages = 10)
