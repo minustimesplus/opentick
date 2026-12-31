@@ -60,7 +60,8 @@ sealed interface ListSel {
 /** [key] is the list's segment in the web app's /tasks/:list route, which keys its synced settings. */
 enum class SmartList(val title: String, val key: String) {
     TODAY("Today", "today"), TOMORROW("Tomorrow", "tomorrow"), NEXT7("Next 7 Days", "week"), INBOX("Inbox", "inbox"),
-    ALL("All", "all"), ASSIGNED("Assigned to Me", "assigned"), COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
+    ALL("All", "all"), ASSIGNED("Assigned to Me", "assigned"), SUMMARY("Summary", "summary"),
+    COMPLETED("Completed", "completed"), WONT_DO("Won't Do", "wontdo"),
 }
 
 /** How a list's tasks are split into cards. */
@@ -70,7 +71,7 @@ enum class GroupMode { LIST, DATE, PRIORITY, NONE, TAG }
 data class Snack(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
 
 /** Full screen pages on top of the tabs. */
-enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH }
+enum class Page { SETTINGS, TAB_BAR, APPEARANCE, DATE_TIME, NOTIFICATIONS, POMO_SETTINGS, GENERAL, PEOPLE_SETTINGS, ACCOUNT, ABOUT, SEARCH, TRASH, COUNTDOWNS, STATISTICS }
 
 data class Data(
     val projects: List<ProjectEntity> = emptyList(),
@@ -101,6 +102,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val habits = org.opentick.android.ui.habits.HabitsStore(ot.api, prefs, viewModelScope)
     /** Contacts, groups and tags (online only). */
     val people = org.opentick.android.ui.people.PeopleStore(ot.api, prefs, viewModelScope)
+    /** Countdowns, anniversaries and birthdays (online only). */
+    val countdowns = org.opentick.android.ui.countdowns.CountdownsStore(ot.api, prefs, viewModelScope)
+    /** Completion statistics and achievement score (online only). */
+    val statistics = org.opentick.android.ui.stats.StatisticsStore(ot.api, prefs, viewModelScope)
     /** Shared WebView host and import state machine for LinkedIn profiles. */
     val linkedinHost = org.opentick.android.linkedin.LinkedinWebHost(app)
     val linkedin = org.opentick.android.ui.people.LinkedinImportStore(
@@ -197,7 +202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun groupMode(sel: ListSel): GroupMode = when (sel) {
         is ListSel.Smart -> when (sel.kind) {
             SmartList.TODAY, SmartList.TOMORROW, SmartList.ALL, SmartList.ASSIGNED -> GroupMode.LIST
-            SmartList.NEXT7, SmartList.COMPLETED, SmartList.WONT_DO -> GroupMode.DATE
+            SmartList.NEXT7, SmartList.SUMMARY, SmartList.COMPLETED, SmartList.WONT_DO -> GroupMode.DATE
             SmartList.INBOX -> GroupMode.NONE
         }
         is ListSel.Project -> if (data.value.children.containsKey(sel.id)) GroupMode.LIST else GroupMode.NONE
@@ -574,6 +579,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() = viewModelScope.launch {
         linkedin.disconnect()
+        countdowns.clear()
+        statistics.clear()
         auth.signOut()
         pages.clear()
         selection.value = ListSel.Smart(SmartList.TODAY)

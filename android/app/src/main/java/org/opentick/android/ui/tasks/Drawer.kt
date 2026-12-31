@@ -33,8 +33,11 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AllInbox
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.AssignmentInd
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
@@ -122,12 +125,18 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
             .background(Brush.verticalGradient(0f to p.drawerTop, 0.16f to p.card, 1f to p.card)),
     ) {
         Column(Modifier.fillMaxSize()) {
-            // Profile row with search, notifications and settings.
+            // Profile row with statistics, search and settings.
             Row(Modifier.statusBarsPadding().padding(start = 22.dp, end = 10.dp, top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 val name = vm.prefs.displayName.ifBlank { vm.prefs.username }.ifBlank { "OpenTick" }
-                Avatar(name, 40.dp)
-                Spacer(Modifier.width(22.dp))
-                Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { page(Page.STATISTICS) }.padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(name, 40.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { page(Page.STATISTICS) }) { Icon(Icons.Outlined.BarChart, "Statistics", tint = p.icon, modifier = Modifier.size(24.dp)) }
                 IconButton(onClick = { page(Page.SEARCH) }) { Icon(Icons.Outlined.Search, "Search", tint = p.icon, modifier = Modifier.size(25.dp)) }
                 IconButton(onClick = { page(Page.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings", tint = p.icon, modifier = Modifier.size(25.dp)) }
             }
@@ -150,6 +159,12 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 }
                 if ("assigned" in smart) item {
                     DrawerItem({ Icon(Icons.Outlined.AssignmentInd, null, tint = Accent, modifier = Modifier.size(23.dp)) }, "Assigned to Me", counts[SmartList.ASSIGNED], sel == ListSel.Smart(SmartList.ASSIGNED)) { pick(ListSel.Smart(SmartList.ASSIGNED)) }
+                }
+                if ("summary" in smart) item {
+                    DrawerItem({ Icon(Icons.Outlined.Assessment, null, tint = Green, modifier = Modifier.size(23.dp)) }, "Summary", null, sel == ListSel.Smart(SmartList.SUMMARY)) { pick(ListSel.Smart(SmartList.SUMMARY)) }
+                }
+                item {
+                    DrawerItem({ Icon(Icons.Outlined.HourglassEmpty, null, tint = Orange, modifier = Modifier.size(23.dp)) }, "Countdowns", null, false) { page(Page.COUNTDOWNS) }
                 }
                 if ("tags" in smart) {
                     item {

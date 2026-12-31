@@ -97,6 +97,10 @@ private data class Group(val key: String, val title: String?, val emoji: String?
 fun TaskListScreen(vm: MainViewModel, snackbar: SnackbarHostState, onMenu: () -> Unit) {
     val data by vm.data.collectAsState()
     val sel by vm.selection.collectAsState()
+    if (sel == ListSel.Smart(SmartList.SUMMARY)) {
+        SummaryScreen(vm, snackbar, onMenu)
+        return
+    }
     val sync by vm.syncState.collectAsState()
     // Sort, layout and show completed are synced per list; read them again when they change.
     vm.views.collectAsState().value

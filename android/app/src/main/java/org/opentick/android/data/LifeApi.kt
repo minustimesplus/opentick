@@ -226,3 +226,68 @@ data class ApiLinkedinCsvResult(
     val updated: Int = 0,
     val skipped: Int = 0,
 )
+
+// ─── Countdowns ────────────────────────────────────────────────────────
+
+@Serializable
+data class ApiCountdown(
+    val id: Long = 0,
+    val title: String = "",
+    val date: String = "",
+    val type: String = "countdown",
+    @SerialName("repeat_yearly") val repeatYearly: Boolean = false,
+    val icon: String = "",
+    @SerialName("hex_color") val hexColor: String = "",
+    val created: String = "",
+    val updated: String = "",
+)
+
+// ─── User statistics & achievement score ───────────────────────────────
+
+@Serializable
+data class ApiStatsBucket(
+    val date: String = "",
+    val count: Long = 0,
+)
+
+@Serializable
+data class ApiStatsProject(
+    @SerialName("project_id") val projectId: Long = 0,
+    val title: String = "",
+    @SerialName("hex_color") val hexColor: String = "",
+    val count: Long = 0,
+)
+
+@Serializable
+data class ApiStatsCompletionRate(
+    @SerialName("on_time") val onTime: Long = 0,
+    val late: Long = 0,
+    @SerialName("no_due_date") val noDueDate: Long = 0,
+    val rate: Double = 0.0,
+)
+
+@Serializable
+data class ApiStatsScore(
+    val score: Long = 0,
+    val level: Long = 1,
+    @SerialName("level_score") val levelScore: Long = 0,
+    @SerialName("next_level_score") val nextLevelScore: Long = 50,
+    @SerialName("completion_points") val completionPoints: Long = 0,
+    @SerialName("on_time_points") val onTimePoints: Long = 0,
+    @SerialName("late_penalty") val latePenalty: Long = 0,
+    @SerialName("overdue_penalty") val overduePenalty: Long = 0,
+)
+
+@Serializable
+data class ApiUserStatistics(
+    val timezone: String = "",
+    @SerialName("total_completed") val totalCompleted: Long = 0,
+    @SerialName("completed_today") val completedToday: Long = 0,
+    @SerialName("open_overdue") val openOverdue: Long = 0,
+    val daily: List<ApiStatsBucket> = emptyList(),
+    val weekly: List<ApiStatsBucket> = emptyList(),
+    val monthly: List<ApiStatsBucket> = emptyList(),
+    @SerialName("completion_rate") val completionRate: ApiStatsCompletionRate = ApiStatsCompletionRate(),
+    val projects: List<ApiStatsProject> = emptyList(),
+    val score: ApiStatsScore = ApiStatsScore(),
+)

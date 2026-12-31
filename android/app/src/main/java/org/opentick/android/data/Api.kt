@@ -774,6 +774,33 @@ class Api(private val prefs: Prefs) {
         )
     }
 
+    // ─── Countdowns & user statistics (online only) ────────────────────
+
+    fun countdowns(): List<ApiCountdown> = getAll("/countdowns")
+
+    fun createCountdown(fields: JsonObject): ApiCountdown =
+        json.decodeFromString(send("POST", "/countdowns", fields, false))
+
+    fun updateCountdown(id: Long, patch: JsonObject): ApiCountdown =
+        json.decodeFromString(send("PATCH", "/countdowns/$id", patch, true))
+
+    fun deleteCountdown(id: Long) {
+        send("DELETE", "/countdowns/$id", null, false)
+    }
+
+    fun userStatistics(
+        timezone: String,
+        weekStart: Int,
+        days: Int = 30,
+        weeks: Int = 12,
+        months: Int = 12,
+    ): ApiUserStatistics {
+        val tz = java.net.URLEncoder.encode(timezone, "UTF-8")
+        return json.decodeFromString(
+            send("GET", "/user/statistics?timezone=$tz&week_start=$weekStart&days=$days&weeks=$weeks&months=$months", null, false),
+        )
+    }
+
     // ─── AI agents (Settings > AI features on the web) ─────────────────
 
     fun agentConfig(): AgentConfig = json.decodeFromString(send("GET", "/agents/config", null, false))

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridView
@@ -138,7 +139,10 @@ fun SettingsScreen(vm: MainViewModel, onSignIn: () -> Unit) {
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.count)
         }
-        SettingsCard { SettingsRow(Icons.Filled.GridView, Accent, "Tab Bar") { vm.open(Page.TAB_BAR) } }
+        SettingsCard {
+            SettingsRow(Icons.Filled.GridView, Accent, "Tab Bar") { vm.open(Page.TAB_BAR) }
+            SettingsRow(Icons.Filled.BarChart, Green, "Statistics & Achievement") { vm.open(Page.STATISTICS) }
+        }
         SettingsCard {
             SettingsRow(Icons.Filled.FormatPaint, Accent, "Appearance") { vm.open(Page.APPEARANCE) }
             SettingsRow(Icons.Filled.Schedule, Accent, "Date & Time") { vm.open(Page.DATE_TIME) }
@@ -292,7 +296,7 @@ fun PomoSettings(vm: MainViewModel) {
 /** Smart lists the phone has, by web key (web Settings > Smart List). */
 private val PHONE_SMART_LISTS = listOf(
     "all" to "All", "today" to "Today", "tomorrow" to "Tomorrow", "next7" to "Next 7 Days", "assigned" to "Assigned to Me", "inbox" to "Inbox",
-    "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
+    "summary" to "Summary", "tags" to "Tags", "completed" to "Completed", "wontDo" to "Won't Do", "trash" to "Trash",
 )
 
 @Composable
@@ -320,7 +324,7 @@ fun GeneralSettings(vm: MainViewModel) {
             }
         }
         Text(
-            "Shared with the web and desktop apps. Summary and saved filters are set there.",
+            "Shared with the web and desktop apps. Saved filters are set there.",
             fontSize = 13.sp, color = LocalExtra.current.textTertiary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
     }

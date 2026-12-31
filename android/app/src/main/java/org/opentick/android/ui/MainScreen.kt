@@ -62,9 +62,11 @@ import org.opentick.android.ui.people.PeopleSettingsPage
 import org.opentick.android.ui.components.MatrixTabIcon
 import org.opentick.android.ui.components.PomoTabIcon
 import org.opentick.android.ui.components.TaskTabIcon
+import org.opentick.android.ui.countdowns.CountdownsScreen
 import org.opentick.android.ui.focus.FocusScreen
 import org.opentick.android.ui.matrix.MatrixScreen
 import org.opentick.android.ui.search.SearchScreen
+import org.opentick.android.ui.stats.StatisticsScreen
 import org.opentick.android.ui.settings.AboutPage
 import org.opentick.android.ui.settings.AccountSettings
 import org.opentick.android.ui.settings.AppearanceSettings
@@ -215,6 +217,8 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                     Page.ABOUT -> AboutPage(vm)
                     Page.SEARCH -> SearchScreen(vm)
                     Page.TRASH -> TrashScreen(vm)
+                    Page.COUNTDOWNS -> CountdownsScreen(vm)
+                    Page.STATISTICS -> StatisticsScreen(vm)
                 }
             }
         }
