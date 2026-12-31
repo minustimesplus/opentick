@@ -223,17 +223,31 @@ func TestMCPConnect_PersonalCRMToolNames(t *testing.T) {
 		"add_note",
 		"add_experience",
 		"add_education",
+		"delete_contact",
+		"find_contact_by_linkedin",
+		"update_note",
+		"delete_note",
+		"update_experience",
+		"delete_experience",
+		"update_education",
+		"delete_education",
+		"delete_group",
+		"delete_tag",
 	} {
 		assert.Contains(t, tools, name)
 	}
 	for name := range tools {
 		assert.False(t, strings.HasPrefix(name, "contacts_") || strings.HasPrefix(name, "contact_"), "%s kept its generated name", name)
-		assert.NotContains(t, name, "delete_contact")
+		assert.NotContains(t, name, "bulk")
 	}
+	// One contact at a time: bulk deletes stay off.
+	var actions []string
 	for _, a := range findActions(t, c, map[string]any{}) {
 		name := a["name"].(string)
-		assert.False(t, strings.Contains(name, "contact") && strings.Contains(name, "delete"), "%s deletes contacts", name)
+		actions = append(actions, name)
+		assert.False(t, strings.HasPrefix(name, "contact") || strings.Contains(name, "bulk_delete"), "%s", name)
 	}
+	assert.Subset(t, actions, []string{"list_contacts", "get_group", "linkedin_queue"})
 
 	for _, name := range []string{
 		"add_to_group",

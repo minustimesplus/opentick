@@ -38,6 +38,8 @@ func TestMCPConnectionInfo(t *testing.T) {
 		{Path: "/api/v2/projects/:project/labels", Method: http.MethodGet},
 		{Path: "/api/v2/projects/:project/webhooks", Method: http.MethodGet},
 		{Path: "/api/v1/labels/:id", Method: http.MethodGet},
+		{Path: "/api/v2/contacts/search", Method: http.MethodPost},
+		{Path: "/api/v2/contacts", Method: http.MethodPost},
 	} {
 		models.CollectRoutesForAPITokenUsage(route, true)
 	}
@@ -47,6 +49,8 @@ func TestMCPConnectionInfo(t *testing.T) {
 		{echoPath: "/api/v2/tasks/:id", op: &huma.Operation{Method: http.MethodGet}, typed: true},
 		{echoPath: "/api/v2/projects/:project/labels", op: &huma.Operation{Method: http.MethodGet}},
 		{echoPath: "/api/v2/labels/:id", op: &huma.Operation{Method: http.MethodGet}, typed: true},
+		{echoPath: "/api/v2/contacts/search", op: &huma.Operation{OperationID: "contacts-search", Method: http.MethodPost}, typed: true},
+		{echoPath: "/api/v2/contacts", op: &huma.Operation{OperationID: "contacts-create", Method: http.MethodPost}, typed: true},
 	}}
 	info := m.ConnectionInfo()
 	for _, tc := range []struct {
@@ -64,9 +68,17 @@ func TestMCPConnectionInfo(t *testing.T) {
 		assert.Equal(t, tc.included, has, "%s:%s", tc.group, tc.permission)
 	}
 	assert.Equal(t, "https://example.com/api/v2/mcp", info.Endpoint)
-	assert.Equal(t, models.APIPermissions{"tasks": {"read_one", "update"}}, info.Presets.Typed)
+	assert.Equal(t, models.APIPermissions{"tasks": {"read_one", "update"}, "contacts": {"create", "search"}}, info.Presets.Typed)
 	assert.Equal(t, http.MethodPatch, info.Routes["tasks"]["update"].Method)
-	assert.Equal(t, map[string][]string{"*": {"read_one", "read_all"}}, info.Presets.ReadOnly)
+	assert.Equal(t, models.APIPermissions{
+		"tasks":    {"read_one"},
+		"projects": {"labels"},
+		"contacts": {"search"},
+	}, info.Presets.ReadOnly)
+	assert.Equal(t, models.APIPermissions{
+		"tasks":    {"update"},
+		"contacts": {"create"},
+	}, info.Presets.Write)
 	assert.Equal(t, map[string]string{"*": "*"}, info.Presets.Full)
 }
 

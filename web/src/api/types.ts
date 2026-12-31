@@ -316,6 +316,7 @@ export interface McpInfo {
 	presets: {
 		/** Wildcard group `*` expands against routes. */
 		read_only: Record<string, string[]>
+		write: Record<string, string[]>
 		typed: ApiPermissions
 		full: Record<string, string>
 	}

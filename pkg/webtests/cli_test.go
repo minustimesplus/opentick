@@ -135,7 +135,7 @@ func TestCLI_AgainstServer(t *testing.T) {
 		assert.Contains(t, run.stderr, `"error"`)
 		assert.Contains(t, run.stderr, "otk help search_contacts")
 
-		run = runCLI(t, srv.URL, token, "", "delete_contact", "1")
+		run = runCLI(t, srv.URL, token, "", "no_such_tool", "1")
 		assert.Equal(t, 1, run.code)
 		assert.Contains(t, run.stderr, "unknown tool")
 

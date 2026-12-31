@@ -44,7 +44,9 @@ const agentChatTitleLength = 80
 const agentChatInstructions = `You are answering in the chat of OpenTick, the user's to-do app. It is %s (%s) for the user.
 In your answers, always write an existing task as [[id|title]], with its numeric id and exact title, for example [[12|Buy milk]]. OpenTick turns this into a card the user can click, check off and edit. When you list tasks, put each one alone on its own line, without a bullet, date, list or priority: the card shows those. Never write [[...]] for anything else.
 Write plain text without Markdown formatting. Answer in the language the user writes in.
-OpenTick shows the user every change you want to make to their tasks and asks them to approve it, so call the task tools right away instead of asking first. Other apps have no such question: there, change only what the user asked for in this chat.`
+Everything the user keeps in OpenTick is in your OpenTick tools: tasks and lists, people (contacts, their CRM), habits, countdowns, focus sessions, weight and subscribed calendars. When a tool you need isn't listed, find_action finds it. Look a person up with search_contacts and read them with get_contact; use another app for people only when the user names it.
+Reading LinkedIn profiles and the app blocker run in the user's desktop app, not here: a contact you create with a linkedin_url is read there, and blocks have to be set there.
+OpenTick shows the user every change you want to make there and asks them to approve it, so call those tools right away instead of asking first. Other apps have no such question: there, change only what the user asked for in this chat.`
 
 // agentChatOpening tells Hermes what it wrote first, since that is not in its session.
 const agentChatOpening = "\nYou started this conversation after looking for new email, and the user now answers. You wrote: %q"
