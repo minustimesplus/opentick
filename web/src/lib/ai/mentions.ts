@@ -24,7 +24,9 @@ export const MENTION_RULE = [
 ].join(' ')
 
 const MENTION = /\[\[(\d+)(?:\|((?:(?!\[\[).)*?))?\]\](?!\])/
-const ALONE = new RegExp(`^\\s*(?:[-*•]\\s+|\\d+[.)]\\s+)?${MENTION.source}\\s*[.,;]?\\s*$`)
+// A task alone on its line may carry a note in brackets, like its date: Hermes adds one
+// for messengers, which show no card. The card shows the date, so the note is dropped.
+const ALONE = new RegExp(`^\\s*(?:[-*•]\\s+|\\d+[.)]\\s+)?${MENTION.source}\\s*(?:\\([^()\\n]*\\))?\\s*[.,;]?\\s*$`)
 const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|mailto:)(?:[^\s()<>]+|\([^\s()<>]*\))+)\)|(https?:\/\/[^\s<>"'`]+)/gi
 
 const mention = (id: string, title = ''): Mention => ({
