@@ -3,12 +3,12 @@
 The hosted instance is the same server as a self-hosted one, configured with
 environment variables:
 
-- **Heroku** runs the Docker image on one Basic dyno.
+- **Docker** runs the published `ghcr.io/minustimesplus/opentick` image.
 - **Neon** provides PostgreSQL.
-- **S3 or Cloudflare R2** stores attachments and backgrounds, because a dyno's disk is wiped on every restart.
+- **S3 or Cloudflare R2** stores attachments and backgrounds, so they do not depend on the server's local disk.
 - **Clerk** handles sign up and sign in (email and password, Google, Apple).
 
-The `Desktop release` workflow builds the image and releases it to Heroku on
+The `Desktop release` workflow builds the image and pushes it to GHCR on
 every push to `main`.
 
 ## How sign in works
@@ -27,7 +27,7 @@ Clerk updates it here on the next sign in.
 
 | Variable | Value |
 |---|---|
-| `VIKUNJA_SERVICE_PUBLICURL` | `https://<app>.herokuapp.com/` or your domain |
+| `VIKUNJA_SERVICE_PUBLICURL` | `https://your.domain/` |
 | `VIKUNJA_SERVICE_SECRET` | A long random string. Without it every restart signs everyone out. |
 | `VIKUNJA_DATABASE_TYPE` | `postgres` |
 | `VIKUNJA_DATABASE_HOST` | Neon host, e.g. `ep-cool-name-123456.us-east-1.aws.neon.tech` |
@@ -47,7 +47,7 @@ Clerk updates it here on the next sign in.
 | `VIKUNJA_AUTH_CLERK_SECRETKEY` | `sk_live_...` |
 | `VIKUNJA_AUTH_CLERK_SOCIALPROVIDERS` | `google apple` (space separated, in display order) |
 
-Heroku sets `PORT` and the server listens on it automatically.
+Set `PORT` to change the port the server listens on.
 
 ### Email (optional)
 
@@ -99,9 +99,9 @@ For Gmail, turn on 2-step verification for the account, then create an app
 password at <https://myaccount.google.com/apppasswords>. IMAP is on by default.
 
 Don't read the mailbox by hand: the server picks up unread mail, so a mail
-opened in Gmail first is skipped. Run a single dyno, which is the default
-setup; a second one would also read the mailbox (it can't apply a mail twice,
-but both would keep a connection open).
+opened in Gmail first is skipped. Run a single server instance; a second one
+would also read the mailbox (it can't apply a mail twice, but both would keep a
+connection open).
 
 Each user then finds their address under *Settings > AI features > Email to
 OpenTick*. Sending `help` to it replies with every command.

@@ -14,9 +14,8 @@ function git(args: string): string {
 	}
 }
 
-// The desktop release sets APP_VERSION; otherwise derive it from the nearest
+// The release workflow sets APP_VERSION; otherwise derive it from the nearest
 // release tag (e.g. "0.1.34-2-gabc1234" for unreleased commits on top of it).
-// The Docker build has no git checkout and passes only the commit.
 const appVersion = process.env.APP_VERSION
 	|| git('describe --tags --match "desktop-v*"').replace(/^desktop-v/, '')
 const appCommit = process.env.APP_COMMIT || git('rev-parse --short HEAD')
