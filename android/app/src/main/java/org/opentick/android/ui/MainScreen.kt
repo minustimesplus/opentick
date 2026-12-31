@@ -279,7 +279,7 @@ private fun BottomBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
                     .semantics { contentDescription = t.title },
                 contentAlignment = Alignment.Center,
             ) {
-                TabIcon(t, if (t == selected) Accent else p.navIcon)
+                TabIcon(t, if (t == selected) p.accent else p.navIcon)
             }
         }
     }

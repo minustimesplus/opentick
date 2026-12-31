@@ -91,16 +91,17 @@ fun PageHeader(
     }
 }
 
-/** TickTick's big round blue add button. */
+/** TickTick's big round add button. */
 @Composable
 fun OtFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val accent = LocalExtra.current.accent
     FloatingActionButton(
         onClick = onClick,
         shape = CircleShape,
-        containerColor = Accent,
+        containerColor = accent,
         contentColor = Color.White,
         elevation = FloatingActionButtonDefaults.elevation(6.dp, 6.dp, 6.dp, 6.dp),
-        modifier = modifier.size(60.dp).shadow(14.dp, CircleShape, ambientColor = Accent, spotColor = Accent),
+        modifier = modifier.size(60.dp).shadow(14.dp, CircleShape, ambientColor = accent, spotColor = accent),
     ) { Icon(Icons.Filled.Add, "Add task", modifier = Modifier.size(32.dp)) }
 }
 

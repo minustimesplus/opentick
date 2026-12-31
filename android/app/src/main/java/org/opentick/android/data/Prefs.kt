@@ -60,6 +60,22 @@ class Prefs(context: Context) {
         _theme.value = v
     }
 
+    /** Color Series key matching web/src/lib/theme.ts ("default", "sky", "turquoise", …). */
+    private val _themeColor = MutableStateFlow(sp.getString("theme_color", "default") ?: "default")
+    val themeColor: StateFlow<String> = _themeColor
+    fun setThemeColor(v: String) {
+        sp.edit().putString("theme_color", v).apply()
+        _themeColor.value = v
+    }
+
+    /** Whether completed tasks show strikethrough text (Settings → Appearance). */
+    private val _completedStrike = MutableStateFlow(sp.getBoolean("completed_strike", false))
+    val completedStrike: StateFlow<Boolean> = _completedStrike
+    fun setCompletedStrike(v: Boolean) {
+        sp.edit().putBoolean("completed_strike", v).apply()
+        _completedStrike.value = v
+    }
+
     private val _showCompleted = MutableStateFlow(sp.getBoolean("show_completed", false))
     val showCompleted: StateFlow<Boolean> = _showCompleted
     fun setShowCompleted(v: Boolean) {

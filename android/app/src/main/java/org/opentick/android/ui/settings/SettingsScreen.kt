@@ -3,11 +3,15 @@ package org.opentick.android.ui.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
@@ -61,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +87,7 @@ import org.opentick.android.ui.components.Avatar
 import org.opentick.android.ui.components.PageHeader
 import org.opentick.android.ui.components.SettingsRow
 import org.opentick.android.ui.theme.Accent
+import org.opentick.android.ui.theme.ColorSeries
 import org.opentick.android.ui.theme.Green
 import org.opentick.android.ui.theme.LocalExtra
 import org.opentick.android.ui.theme.MinusRed
@@ -248,12 +255,86 @@ private fun TabRow(tab: Tab, action: @Composable () -> Unit, handle: Modifier) {
 
 // ─── Other pages ──────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceSettings(vm: MainViewModel) {
     val theme by vm.prefs.theme.collectAsState()
+    val colorKey by vm.prefs.themeColor.collectAsState()
+    val strike by vm.prefs.completedStrike.collectAsState()
+    val p = LocalExtra.current
     SettingsPage("Appearance", vm::back) {
+        Label("Theme Mode")
         SettingsCard {
             listOf("System Default", "Light", "Dark").forEachIndexed { i, name -> RadioRow(name, theme == i) { vm.prefs.setTheme(i) } }
+        }
+
+        Label("Color Series")
+        SettingsCard {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                maxItemsInEachRow = 4,
+            ) {
+                for (series in ColorSeries.entries) {
+                    val selected = colorKey == series.key
+                    Column(
+                        modifier = Modifier
+                            .width(68.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { vm.prefs.setThemeColor(series.key) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(series.swatchStart, series.swatchEnd)))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) p.accent else p.divider,
+                                    shape = RoundedCornerShape(14.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (series == ColorSeries.DEFAULT) p.accent else Color.White.copy(alpha = 0.92f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        null,
+                                        tint = if (series == ColorSeries.DEFAULT) Color.White else series.tint,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            series.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) p.accent else p.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        Label("Display")
+        SettingsCard {
+            SwitchRow(
+                "Strikethrough completed tasks",
+                "Cross out completed task titles across lists.",
+                strike,
+            ) { vm.prefs.setCompletedStrike(it) }
         }
     }
 }

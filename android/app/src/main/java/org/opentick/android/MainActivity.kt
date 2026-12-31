@@ -41,8 +41,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val theme by vm.prefs.theme.collectAsState()
+            val themeColor by vm.prefs.themeColor.collectAsState()
+            val completedStrike by vm.prefs.completedStrike.collectAsState()
             val mode by vm.prefs.mode.collectAsState()
-            OpenTickTheme(theme) {
+            OpenTickTheme(theme, themeColor, completedStrike) {
                 if (mode == AccountMode.NONE) {
                     LoginScreen(vm, oauthError, { oauthError = null })
                 } else {

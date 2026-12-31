@@ -34,6 +34,33 @@ val MinusRed = Color(0xFFE03D38)
 // Kept for older call sites.
 val Q4Green = Q4
 
+/**
+ * TickTick-style Color Series matching web/src/lib/theme.ts and web/src/styles.css.
+ */
+enum class ColorSeries(
+    val key: String,
+    val label: String,
+    val swatchStart: Color,
+    val swatchEnd: Color,
+    val tint: Color,
+) {
+    DEFAULT("default", "Default", Color(0xFFFFFFFF), Color(0xFFF0F2FA), Accent),
+    SKY("sky", "Sky", Color(0xFF6F8CFF), Color(0xFF4A6CF7), Color(0xFF4A6CF7)),
+    TURQUOISE("turquoise", "Turquoise", Color(0xFF6FE0BF), Color(0xFF3CC9A3), Color(0xFF2FBF98)),
+    TEAL("teal", "Teal", Color(0xFF7FD0D6), Color(0xFF4FB3C2), Color(0xFF3FA9BB)),
+    MATCHA("matcha", "Matcha", Color(0xFFC4CFB0), Color(0xFFA3B493), Color(0xFF8A9E78)),
+    SUNSHINE("sunshine", "Sunshine", Color(0xFFFFD38A), Color(0xFFF8B55A), Color(0xFFF0A53A)),
+    PEACH("peach", "Peach", Color(0xFFFFA4AE), Color(0xFFF6798F), Color(0xFFF06E88)),
+    LILAC("lilac", "Lilac", Color(0xFFC6B8EC), Color(0xFF9F92DD), Color(0xFF8F80D8)),
+    EBONY("ebony", "Ebony", Color(0xFFC3A58F), Color(0xFF9D7F69), Color(0xFF9B7A63)),
+    NAVY("navy", "Navy", Color(0xFF3D4A85), Color(0xFF273163), Color(0xFF3B4B94)),
+    GRAY("gray", "Gray", Color(0xFF575B66), Color(0xFF363941), Color(0xFF5B6070));
+
+    companion object {
+        fun of(key: String?): ColorSeries = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
 @Immutable
 data class Palette(
     val dark: Boolean,
@@ -53,6 +80,10 @@ data class Palette(
     val gridLine: Color,
     val weekday: Color,
     val drawerTop: Color,
+    /** Active Color Series accent (defaults to TickTick blue). */
+    val accent: Color = Accent,
+    /** Whether completed tasks show strikethrough text (Settings -> Appearance). */
+    val completedStrike: Boolean = false,
 ) {
     // Older names.
     val panel get() = page
@@ -78,19 +109,51 @@ val DarkPalette = Palette(
     drawerTop = Color(0xFF1A1D2B),
 )
 
+/** Derives a complete [Palette] for the requested light/dark mode and [ColorSeries]. */
+fun paletteFor(dark: Boolean, series: ColorSeries, completedStrike: Boolean = false): Palette {
+    if (series == ColorSeries.DEFAULT) {
+        return (if (dark) DarkPalette else LightPalette).copy(completedStrike = completedStrike)
+    }
+    return if (dark) {
+        val accent = lerp(series.tint, Color.White, 0.16f)
+        DarkPalette.copy(
+            accent = accent,
+            selected = lerp(Color(0xFF1E1E1E), accent, 0.22f),
+            drawerTop = lerp(Color(0xFF1E1E1E), accent, 0.18f),
+            completedStrike = completedStrike,
+        )
+    } else {
+        val t = series.tint
+        LightPalette.copy(
+            accent = t,
+            page = lerp(Color(0xFFF6F7FB), t, 0.08f),
+            divider = lerp(Color(0xFFECECEC), t, 0.10f),
+            selected = lerp(Color.White, t, 0.15f),
+            drawerTop = lerp(Color.White, t, 0.22f),
+            completedStrike = completedStrike,
+        )
+    }
+}
+
 val LocalExtra = staticCompositionLocalOf { LightPalette }
 
 @Composable
-fun OpenTickTheme(themePref: Int, content: @Composable () -> Unit) {
+fun OpenTickTheme(
+    themePref: Int,
+    colorKey: String = ColorSeries.DEFAULT.key,
+    completedStrike: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dark = when (themePref) {
         1 -> false
         2 -> true
         else -> isSystemInDarkTheme()
     }
-    val p = if (dark) DarkPalette else LightPalette
+    val series = ColorSeries.of(colorKey)
+    val p = paletteFor(dark, series, completedStrike)
     val scheme = if (dark) {
         darkColorScheme(
-            primary = Accent, onPrimary = Color.White, secondary = Accent,
+            primary = p.accent, onPrimary = Color.White, secondary = p.accent,
             background = p.page, onBackground = p.text, surface = p.card, onSurface = p.text,
             surfaceVariant = p.page, onSurfaceVariant = p.textSecondary,
             surfaceContainer = p.card, surfaceContainerLow = p.card, surfaceContainerHigh = p.card, surfaceContainerHighest = p.card,
@@ -98,7 +161,9 @@ fun OpenTickTheme(themePref: Int, content: @Composable () -> Unit) {
         )
     } else {
         lightColorScheme(
-            primary = Accent, onPrimary = Color.White, primaryContainer = Color(0xFFE9EEFC), onPrimaryContainer = Accent, secondary = Accent,
+            primary = p.accent, onPrimary = Color.White,
+            primaryContainer = lerp(Color.White, p.accent, 0.14f), onPrimaryContainer = p.accent,
+            secondary = p.accent,
             background = p.page, onBackground = p.text, surface = p.card, onSurface = p.text,
             surfaceVariant = p.page, onSurfaceVariant = p.textSecondary,
             surfaceContainer = p.card, surfaceContainerLow = p.card, surfaceContainerHigh = p.card, surfaceContainerHighest = p.card,
