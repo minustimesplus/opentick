@@ -40,6 +40,18 @@ describe('readReply', () => {
 			},
 		])
 	})
+	it('drops a note in brackets after a task alone on its line', () => {
+		expect(readReply('Overdue:\n[[1|Buy milk]] (22 Dec)\n[[2|Taxes]] (6 Jan, 08:00).')).toEqual([
+			{
+				type: 'text',
+				parts: ['Overdue:'],
+			},
+			{
+				type: 'tasks',
+				tasks: [milk, taxes],
+			},
+		])
+	})
 	it('reads two tasks on one line as text', () => {
 		expect(readReply('[[1|Buy milk]] [[2|Taxes]]')).toEqual([{
 			type: 'text',
