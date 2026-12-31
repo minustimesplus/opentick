@@ -14,6 +14,7 @@ import TaskComments from './TaskComments.vue'
 import TaskAgentPanel from './TaskAgentPanel.vue'
 import AssigneeMenu from './AssigneeMenu.vue'
 import PersonAvatar from './PersonAvatar.vue'
+import {useAi} from '@/stores/ai'
 import {parentId, useData} from '@/stores/data'
 import {AGENTS, agentName, useAgents} from '@/stores/agents'
 import {openAgentSend, ui} from '@/lib/ui'
@@ -28,12 +29,13 @@ import {router} from '@/router'
 import {fetchAll} from '@/api/client'
 import type {FocusSession} from '@/api/types'
 import {fmtMinutes, useFocus} from '@/stores/focus'
-import {featureOn} from '@/lib/features'
+import {featureOn, hermesOn} from '@/lib/features'
 
 const props = defineProps<{taskId: number, closable?: boolean}>()
 const emit = defineEmits<{close: [], deleted: [], open: [number]}>()
 const data = useData()
 const agents = useAgents()
+const ai = useAi()
 
 const task = computed(() => data.tasks.get(props.taskId))
 const schedule = computed(() => task.value ? getSchedule(task.value) : null)
@@ -218,6 +220,12 @@ async function copyLink() {
 	}
 }
 
+function askHermes() {
+	pop.value = null
+	ui.drawerTaskId = null
+	ai.askAbout(props.taskId)
+}
+
 function sendToAgent(agent: AgentKind) {
 	pop.value = null
 	openAgentSend(props.taskId, agent)
@@ -392,6 +400,7 @@ const meta = computed(() => {
 				<div class="menu-sep" />
 				<button class="menu-item" @click="duplicate"><Copy :size="16" /> {{ t('duplicate') }}</button>
 				<template v-if="agents.enabled">
+					<button v-if="hermesOn" class="menu-item" @click="askHermes"><Bot :size="16" /> {{ t('chatAskHermes') }}</button>
 					<button v-for="a in AGENTS" :key="a" class="menu-item" @click="sendToAgent(a)"><Bot :size="16" /> {{ t('agentSendTo', {agent: agentName(a)}) }}</button>
 				</template>
 				<button class="menu-item" @click="copyLink"><Link :size="16" /> {{ t('copyLink') }}</button>

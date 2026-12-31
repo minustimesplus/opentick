@@ -120,10 +120,12 @@ func newFakeHermes(t *testing.T) *fakeHermes {
 	})
 	mux.HandleFunc("GET /api/sessions/{id}/messages", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, `{"data":[
-			{"role":"user","content":"Create a task"},
+			{"id":1,"role":"user","content":"[Note from OpenTick, not from the user] Tell them."},
+			{"id":2,"role":"user","content":"secret summary","display_kind":"hidden"},
+			{"id":3,"role":"user","content":"Create a task"},
 			{"role":"assistant","content":"Let me see","reasoning":"secret thought","tool_calls":[{"id":"c1"}]},
 			{"role":"tool","content":"secret tool result"},
-			{"role":"assistant","content":"\n\nNot created.","tool_calls":null},
+			{"id":6,"role":"assistant","content":"\n\nNot created.","tool_calls":null},
 			{"role":"session_meta","content":null}
 		]}`)
 	})
@@ -271,12 +273,13 @@ func TestHumaAgentChat(t *testing.T) {
 	rec, err := owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", `{"message":"  Create a\n task ","timezone":"Asia/Tokyo"}`)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusCreated, rec.Code)
-	assert.NotContains(t, rec.Body.String(), "opentick-")
 	chat := &models.AgentChat{}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), chat))
 	assert.Equal(t, "Create a task", chat.Title)
 	assert.Equal(t, "run_1", chat.RunID)
+	assert.True(t, chat.Main)
 	require.Len(t, f.runs, 1)
+	assert.Equal(t, f.runs[0]["session_id"], chat.SessionID)
 	assert.Equal(t, "Create a\n task", f.runs[0]["input"])
 	assert.Contains(t, f.runs[0]["instructions"], "Asia/Tokyo")
 	assert.Contains(t, f.runs[0]["instructions"], "[[id|title]]")
@@ -363,6 +366,24 @@ func TestHumaAgentChat(t *testing.T) {
 		require.Len(t, f.runs, 2)
 		assert.Equal(t, f.runs[0]["session_id"], f.runs[1]["session_id"])
 	})
+	t.Run("Without a conversation the lasting one goes on", func(t *testing.T) {
+		rec, err := owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", `{"message":"Still there?"}`)
+		require.NoError(t, err)
+		again := &models.AgentChat{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), again))
+		assert.Equal(t, chat.ID, again.ID)
+		assert.Equal(t, f.runs[0]["session_id"], f.runs[2]["session_id"])
+
+		rec, err = stranger.serve(http.MethodPost, "/api/v2/agents/chat/runs", `{"message":"Mine"}`)
+		require.NoError(t, err)
+		theirs := &models.AgentChat{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), theirs))
+		assert.NotEqual(t, chat.ID, theirs.ID)
+		assert.NotEqual(t, f.runs[0]["session_id"], f.runs[3]["session_id"])
+		_, err = stranger.serve(http.MethodDelete, fmt.Sprintf("/api/v2/agents/chat/sessions/%d", theirs.ID), "")
+		require.NoError(t, err)
+		f.deleted = nil
+	})
 	t.Run("Empty message", func(t *testing.T) {
 		_, err := owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", `{"message":"  "}`)
 		require.Error(t, err)
@@ -374,7 +395,7 @@ func TestHumaAgentChat(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"title":"Create a task"`)
 		rec, err = owner.serve(http.MethodGet, session, "")
 		require.NoError(t, err)
-		assert.Contains(t, rec.Body.String(), `"messages":[{"role":"user","text":"Create a task"},{"role":"assistant","text":"Not created."}]`)
+		assert.Contains(t, rec.Body.String(), `"messages":[{"id":3,"role":"user","text":"Create a task"},{"id":6,"role":"assistant","text":"Not created."}]`)
 		assert.Contains(t, rec.Body.String(), `"running":false`)
 		assert.NotContains(t, rec.Body.String(), "secret")
 	})
@@ -385,8 +406,8 @@ func TestHumaAgentChat(t *testing.T) {
 		for _, r := range [][2]string{
 			{http.MethodGet, session},
 			{http.MethodDelete, session},
-			{http.MethodGet, "/api/v2/agents/chat/runs/run_2/events"},
-			{http.MethodPost, "/api/v2/agents/chat/runs/run_2/stop"},
+			{http.MethodGet, "/api/v2/agents/chat/runs/run_3/events"},
+			{http.MethodPost, "/api/v2/agents/chat/runs/run_3/stop"},
 		} {
 			_, err := stranger.serve(r[0], r[1], "")
 			require.Errorf(t, err, "%s %s", r[0], r[1])
@@ -417,7 +438,7 @@ func TestHumaAgentChat(t *testing.T) {
 		}
 	})
 	t.Run("Stop", func(t *testing.T) {
-		_, err := owner.serve(http.MethodPost, "/api/v2/agents/chat/runs/run_2/stop", "")
+		_, err := owner.serve(http.MethodPost, "/api/v2/agents/chat/runs/run_3/stop", "")
 		require.NoError(t, err)
 		assert.Equal(t, 1, f.stopped)
 	})
@@ -464,28 +485,35 @@ func TestWatchAgentMail(t *testing.T) {
 	require.Len(t, f.runs, 1)
 	assert.Empty(t, chats())
 
-	f.output = "```json\n" + `{"messages":[{"title":"Lunch with Mara","text":"Mara asks about lunch. Shall I draft a reply?"},{"title":"x","text":" "}]}` + "\n```"
+	f.output = "```json\n" + `{"messages":[{"text":"Mara asks about lunch. Shall I draft a reply?"},{"text":" "},{"text":"The rent is due."}]}` + "\n```"
 	now := time.Now()
 	models.WatchAgentMail(now)
-	require.Len(t, f.runs, 2)
-	assert.Equal(t, []string{f.runs[0]["session_id"], f.runs[1]["session_id"]}, f.deleted)
+	require.Len(t, f.runs, 3)
+	assert.Equal(t, []string{f.runs[0]["session_id"], f.runs[1]["session_id"]}, f.deleted, "the looks leave nothing behind")
+	assert.True(t, strings.HasPrefix(f.runs[2]["input"], "[Note from OpenTick, not from the user]"))
+	assert.Contains(t, f.runs[2]["input"], "Shall I draft a reply?\n\nThe rent is due.")
 	list := chats()
 	require.Len(t, list, 1)
-	assert.Equal(t, "Lunch with Mara", list[0].Title)
+	assert.True(t, list[0].Main)
 	assert.True(t, list[0].Unread)
+	assert.Equal(t, "run_3", list[0].RunID)
+	assert.Equal(t, f.runs[2]["session_id"], list[0].SessionID)
 
 	f.output = `{"messages":[]}`
 	models.WatchAgentMail(now.Add(time.Hour))
-	require.Len(t, f.runs, 3)
-	assert.Contains(t, f.runs[2]["input"], fmt.Sprintf("after:%d", now.Unix()))
-	require.Len(t, chats(), 1)
+	require.Len(t, f.runs, 4)
+	assert.Contains(t, f.runs[3]["input"], fmt.Sprintf("after:%d", now.Unix()))
 
-	rec, err := owner.serve(http.MethodGet, fmt.Sprintf("/api/v2/agents/chat/sessions/%d", list[0].ID), "")
+	f.set("waiting_for_approval", true)
+	models.WatchAgentMail(now.Add(2 * time.Hour))
+	require.Len(t, f.runs, 4, "does not push aside an answer the user has to approve")
+	f.set("completed", true)
+
+	_, err := owner.serve(http.MethodGet, fmt.Sprintf("/api/v2/agents/chat/sessions/%d", list[0].ID), "")
 	require.NoError(t, err)
-	assert.Contains(t, rec.Body.String(), `"messages":[{"role":"assistant","text":"Mara asks about lunch. Shall I draft a reply?"}`)
 	assert.False(t, chats()[0].Unread)
 
-	_, err = owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", fmt.Sprintf(`{"message":"Yes","session_id":%d}`, list[0].ID))
+	_, err = owner.serve(http.MethodPost, "/api/v2/agents/chat/runs", `{"message":"Yes"}`)
 	require.NoError(t, err)
-	assert.Contains(t, f.runs[3]["instructions"], "Mara asks about lunch.")
+	assert.Equal(t, list[0].SessionID, f.runs[4]["session_id"], "the answer goes to the same conversation")
 }

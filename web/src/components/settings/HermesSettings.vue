@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import {computed, ref} from 'vue'
+import {computed, ref, watch} from 'vue'
 import {ExternalLink} from 'lucide-vue-next'
 import SettingToggle from './SettingToggle.vue'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
 import {useAgents} from '@/stores/agents'
+import {useAi} from '@/stores/ai'
 
 const GUIDE = 'https://github.com/minustimesplus/opentick/blob/main/docs/hermes.md'
 
 const agents = useAgents()
+const ai = useAi()
 const address = ref('')
 const key = ref('')
 const error = ref('')
@@ -40,6 +42,21 @@ const watchMail = computed({
 	set: value => { save(true, undefined, '', value) },
 })
 
+/** What a messenger needs to share the conversation. */
+const session = computed(() => ai.chats.find(c => c.main)?.hermes_session ?? '')
+watch(() => config.value?.hermes_enabled, on => {
+	if (on) ai.loadChats().catch(() => {})
+}, {immediate: true})
+
+async function copySession() {
+	try {
+		await navigator.clipboard.writeText(session.value)
+		toast(t('copied'))
+	} catch (e) {
+		toast((e as Error).message)
+	}
+}
+
 async function connect() {
 	if (!await save(true, address.value, key.value.trim())) return
 	key.value = ''
@@ -67,6 +84,10 @@ async function remove() {
 			<div v-if="config.hermes_enabled" class="s-row">
 				<span>{{ t('hermesWatchMail') }}<small>{{ t('hermesWatchMailHint') }}</small></span>
 				<SettingToggle v-model="watchMail" :disabled="saving" :aria-label="t('hermesWatchMail')" />
+			</div>
+			<div v-if="config.hermes_enabled" class="s-row">
+				<span>{{ t('hermesLink') }}<small>{{ t(session ? 'hermesLinkHint' : 'hermesLinkFirst') }}</small></span>
+				<button v-if="session" class="s-link copy" :title="session" @click="copySession">{{ t('hermesCopyId') }}</button>
 			</div>
 			<div class="s-row">
 				<span>{{ t('hermesUrl') }}</span>
@@ -115,6 +136,10 @@ small {
 	display: block;
 	font-size: 12px;
 	color: var(--text-3);
+}
+
+.copy {
+	flex-shrink: 0;
 }
 
 .end {

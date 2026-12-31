@@ -89,14 +89,51 @@ such as sending email, in the connector settings of your Nous account.
 
 With **Ask me about new email** in OpenTick's settings, Hermes looks through new
 Gmail messages every half hour between 7:00 and 22:00 (the server's time) and
-starts a chat when one needs you. It is told to only read. Every look uses your
-AI provider.
+writes to you in the chat when one needs you. It is told to only read. Every look
+uses your AI provider.
+
+## Continue in Telegram, WhatsApp and others
+
+The chat in OpenTick is one lasting conversation, and it needs no messenger. If
+you want to reach it from one as well, the OpenTick plugin for Hermes connects a
+private chat on any platform the Hermes gateway supports. Both sides then share
+the messages, the memory and the tools. It was tested with Hermes 1.1.1 and a
+simulated Telegram; the other platforms use the same path.
+
+1. Set up the platform in Hermes (`hermes gateway setup`; for Telegram you create
+   a bot with @BotFather first), and allow only yourself to use it. Check that it
+   answers you.
+2. Copy [integrations/hermes/opentick](../integrations/hermes/opentick) to
+   `plugins/opentick` in Hermes' data folder and turn it on in `config.yaml`:
+
+   ```yaml
+   plugins:
+     enabled: [opentick] # keep the ones already there
+   ```
+3. In OpenTick, open **Settings → AI features → Hermes** and copy the
+   conversation ID. Set these in Hermes' environment, where `API_SERVER_KEY`
+   already is, and restart Hermes:
+
+   | Variable | Value |
+   |---|---|
+   | `OPENTICK_CONVERSATION` | the conversation ID |
+   | `OPENTICK_CHATS` | `telegram:123456789`, your platform and user ID there (several are separated by commas) |
+
+Everyone in `OPENTICK_CHATS` can read and write your conversation and approve
+changes to your tasks, so list only your own accounts. Groups and other people's
+chats keep working as before, apart from OpenTick.
+
+- When Hermes wants to change a task, it asks in the chat where you wrote. In a messenger, answer yes or no.
+- Messages you send in OpenTick don't appear in the messenger, and neither do questions about new email. Hermes knows them there all the same. OpenTick shows both sides.
+- Only text is passed on, not pictures or files.
+- Commands such as `/new` don't reach the shared conversation.
+- If you delete the conversation in OpenTick, the next one has a new ID.
 
 ## Good to know
 
 - One Hermes has one memory. Connect it to one person's account only.
 - Your messages go to the AI provider set up in Hermes, together with the tasks it reads.
 - A request you don't answer within five minutes is denied.
-- Closing the chat doesn't stop an answer. You find it under **Past conversations**.
+- Closing the chat doesn't stop an answer. It is there when you come back.
 - Deleting a conversation deletes it in Hermes too, but not what Hermes put into its memory.
 - Deleting your account deletes the list of conversations in OpenTick, not the conversations in Hermes.
