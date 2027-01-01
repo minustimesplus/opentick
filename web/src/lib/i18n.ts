@@ -1308,6 +1308,10 @@ const en = {
 	aiErrAnswer: 'the answer was not readable',
 
 	blocker: 'Blocker',
+	showBlocker: 'Show Blocker',
+	hideBlocker: 'Hide Blocker',
+	showFocusOverview: 'Show overview',
+	hideFocusOverview: 'Hide overview',
 	blkIntro: 'Block distracting apps and websites on this computer, in every browser.',
 	blkInstallHint: 'Blocking needs a small helper that runs in the background with administrator rights. It asks for your password once.',
 	blkInstall: 'Install helper',

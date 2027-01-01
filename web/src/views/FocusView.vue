@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, ref} from 'vue'
-import {Check, Ellipsis, Expand, Headphones, Minus, Pause, Pencil, PictureInPicture2, Play, Plus, Settings2, SkipForward, Square, Timer, Trash2, X} from 'lucide-vue-next'
+import {Check, Ellipsis, Expand, Headphones, Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pause, Pencil, PictureInPicture2, Play, Plus, Settings2, SkipForward, Square, Timer, Trash2, X} from 'lucide-vue-next'
 import Popover from '@/components/Popover.vue'
 import SettingToggle from '@/components/settings/SettingToggle.vue'
 import FocusFullscreen from '@/components/focus/FocusFullscreen.vue'
 import FocusRecordDialog from '@/components/focus/FocusRecordDialog.vue'
+import BlockerPanel from '@/components/blocker/BlockerPanel.vue'
 import type {FocusSession} from '@/api/types'
 import {useData} from '@/stores/data'
 import {fmtMinutes, useFocus} from '@/stores/focus'
+import {useBlocker} from '@/stores/blocker'
+import {blockerAvailable} from '@/lib/features'
 import {dateKey, fmtDayMonth, fmtRelativeDay, fmtTime, fmtWeekdayNarrow, parseDate} from '@/lib/dates'
 import {FOCUS_SOUNDS, type FocusSound, prefs} from '@/lib/prefs'
 import {type MessageKey, t} from '@/lib/i18n'
@@ -23,6 +26,12 @@ onMounted(() => {
 	focus.load()
 	focus.loadYear()
 })
+
+// --- Sidebars: the Blocker on the left (desktop app only), the overview on the right ---
+
+const blocker = useBlocker()
+const blockerPanel = ref<InstanceType<typeof BlockerPanel> | null>(null)
+const showBlockerPane = computed(() => blockerAvailable && prefs.focusBlockerPane)
 
 // --- Timer ---
 
@@ -252,13 +261,43 @@ function removeRecord(s: FocusSession) {
 
 <template>
 	<div class="focus-view">
+		<aside v-if="showBlockerPane" class="blocker-pane">
+			<header class="pane-head">
+				<h2 class="pane-title">{{ t('blocker') }}</h2>
+				<button v-if="blocker.setup === 'ready'" class="icon-btn" :title="t('blkAddList')" @click="blockerPanel?.add()"><Plus :size="19" /></button>
+			</header>
+			<BlockerPanel ref="blockerPanel" narrow />
+		</aside>
+
 		<section class="timer-pane">
 			<header class="head">
-				<h1>{{ t('focus') }}</h1>
+				<div class="head-start">
+					<button
+						v-if="blockerAvailable"
+						class="icon-btn pane-toggle"
+						:title="t(prefs.focusBlockerPane ? 'hideBlocker' : 'showBlocker')"
+						:aria-pressed="prefs.focusBlockerPane"
+						@click="prefs.focusBlockerPane = !prefs.focusBlockerPane"
+					>
+						<PanelLeftClose v-if="prefs.focusBlockerPane" :size="19" />
+						<PanelLeftOpen v-else :size="19" />
+						<span v-if="!prefs.focusBlockerPane && blocker.activeLists.length" class="toggle-dot" />
+					</button>
+					<h1>{{ t('focus') }}</h1>
+				</div>
 				<div class="head-actions">
 					<button ref="soundBtn" class="icon-btn" :class="{on: prefs.focusSound !== 'none'}" :title="t('whiteNoise')" @click="showSound = true"><Headphones :size="19" /></button>
 					<button ref="moreBtn" class="icon-btn" :title="t('focusMoreActions')" @click="showMore = true"><Ellipsis :size="20" /></button>
 					<button ref="settingsBtn" class="icon-btn" :title="t('focusSettings')" @click="showSettings = true"><Settings2 :size="20" /></button>
+					<button
+						class="icon-btn pane-toggle"
+						:title="t(prefs.focusStatsPane ? 'hideFocusOverview' : 'showFocusOverview')"
+						:aria-pressed="prefs.focusStatsPane"
+						@click="prefs.focusStatsPane = !prefs.focusStatsPane"
+					>
+						<PanelRightClose v-if="prefs.focusStatsPane" :size="19" />
+						<PanelRightOpen v-else :size="19" />
+					</button>
 				</div>
 			</header>
 
@@ -345,7 +384,7 @@ function removeRecord(s: FocusSession) {
 			</div>
 		</section>
 
-		<aside class="stats-pane">
+		<aside v-if="prefs.focusStatsPane" class="stats-pane">
 			<h2 class="section">{{ t('focusOverview') }}</h2>
 			<div class="cards">
 				<div class="card">
@@ -611,6 +650,57 @@ function removeRecord(s: FocusSession) {
 h1 {
 	margin: 0;
 	font-size: 22px;
+	font-weight: 700;
+}
+
+.head-start {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.pane-toggle {
+	position: relative;
+	color: var(--text-3);
+}
+
+.pane-toggle:hover {
+	color: var(--text);
+}
+
+/* A block list is on while the Blocker is tucked away. */
+.toggle-dot {
+	position: absolute;
+	top: 5px;
+	right: 5px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+.blocker-pane {
+	display: flex;
+	flex-direction: column;
+	width: 320px;
+	flex-shrink: 0;
+	min-height: 0;
+	padding: 0 16px 16px;
+	border-right: 1px solid var(--border);
+}
+
+.pane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 72px;
+	flex-shrink: 0;
+}
+
+.pane-title {
+	margin: 0;
+	font-size: 17px;
 	font-weight: 700;
 }
 
@@ -1237,6 +1327,17 @@ button.rank-title:hover {
 		flex: none;
 	}
 
+	.blocker-pane {
+		order: 1;
+		width: auto;
+		border-right: none;
+		border-top: 1px solid var(--border);
+	}
+
+	.blocker-pane :deep(.list) {
+		overflow: visible;
+	}
+
 	.stats-pane {
 		width: auto;
 		overflow: visible;
@@ -1261,6 +1362,14 @@ button.rank-title:hover {
 
 	.stats-pane {
 		padding: 16px 12px 20px;
+	}
+
+	.blocker-pane {
+		padding: 0 12px 16px;
+	}
+
+	.pane-head {
+		height: 56px;
 	}
 }
 </style>

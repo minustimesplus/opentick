@@ -123,6 +123,9 @@ export interface Prefs {
 	/** Daily goals; 0 means no goal. */
 	focusGoalPomos: number
 	focusGoalMinutes: number
+	/** Focus view sidebars on this device: the Blocker on the left, the overview on the right. */
+	focusBlockerPane: boolean
+	focusStatsPane: boolean
 	/** Settings > Notifications: desktop notifications when a task reminder is due, on this device. */
 	webReminder: boolean
 	/** Repeat reminder notifications until the task is opened or completed. */
@@ -241,6 +244,8 @@ const defaults: Prefs = {
 	focusFullscreenStyle: 'digital',
 	focusGoalPomos: 4,
 	focusGoalMinutes: 0,
+	focusBlockerPane: true,
+	focusStatsPane: true,
 	webReminder: true,
 	constantReminder: false,
 	showEndTime: false,
