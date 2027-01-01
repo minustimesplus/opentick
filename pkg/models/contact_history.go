@@ -18,6 +18,7 @@ package models
 
 import (
 	"strings"
+	"time"
 
 	"xorm.io/xorm"
 )
@@ -191,7 +192,11 @@ func (c *Contact) AddNote(s *xorm.Session, n *ContactNote) error {
 	}
 	n.ID = 0
 	n.ContactID = c.ID
-	if _, err := s.Insert(n); err != nil {
+	if n.Created.IsZero() {
+		n.Created = time.Now()
+	}
+	n.Updated = time.Now()
+	if _, err := s.NoAutoTime().Insert(n); err != nil {
 		return err
 	}
 	return c.touch(s)

@@ -97,7 +97,7 @@ var toolOverrides = map[string]toolOverride{
 	},
 	"contacts-update": {
 		name:        "update_contact",
-		description: "Set fields on a contact: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD) and about. Only the fields you pass change; an empty string clears a field. Edited fields are locked so LinkedIn enrichment won't overwrite them, the same as editing in the app.",
+		description: "Set fields on a contact: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD) and about, last_contacted (a day as midnight UTC) and keep_in_touch_days. Only the fields you pass change; an empty string clears a field. Edited fields are locked so LinkedIn enrichment won't overwrite them, the same as editing in the app.",
 		positional:  []string{"id"},
 	},
 	"contacts-create": {
@@ -181,6 +181,21 @@ var toolOverrides = map[string]toolOverride{
 		description: "Delete a group. Its contacts stay.",
 		positional:  []string{"id"},
 	},
+	"contact-tags-update": {
+		name:        "update_tag",
+		description: "Rename a tag or change its color. Takes the tag id from list_tags.",
+		positional:  []string{"id"},
+	},
+	"contacts-tasks-create": {
+		name:        "link_task_to_contact",
+		description: "Link an existing task to a contact, so it shows on their page. Create the task first with tasks_create.",
+		positional:  []string{"id", "task_id"},
+	},
+	"contacts-tasks-delete": {
+		name:        "unlink_task_from_contact",
+		description: "Take a task off a contact. The task itself stays.",
+		positional:  []string{"id", "task"},
+	},
 	"contact-tags-delete": {
 		name:        "delete_tag",
 		description: "Delete a tag and take it off every contact. The contacts stay.",
@@ -206,7 +221,7 @@ const (
 
 // Everything a user does in the app is listed, so an agent can do it too. Credentials, sign-in, account deletion,
 // webhooks, public link shares, file transfer, imports and admin routes are deliberately absent, and so are bulk
-// deletes and emptying the trash: an agent deletes one thing at a time.
+// deletes, merging contacts and emptying the trash: an agent deletes one thing at a time.
 var exposedOperations = map[string]toolTier{
 	"agents-dispatches-list":                catalogTool,
 	"buckets-create":                        catalogTool,
@@ -227,6 +242,7 @@ var exposedOperations = map[string]toolTier{
 	"contact-groups-update":                 typedTool,
 	"contact-tags-delete":                   typedTool,
 	"contact-tags-list":                     typedTool,
+	"contact-tags-update":                   catalogTool,
 	"contacts-add-to-group":                 typedTool,
 	"contacts-create":                       typedTool,
 	"contacts-delete":                       typedTool,
@@ -247,6 +263,8 @@ var exposedOperations = map[string]toolTier{
 	"contacts-remove-from-group":            typedTool,
 	"contacts-search":                       typedTool,
 	"contacts-tag":                          typedTool,
+	"contacts-tasks-create":                 catalogTool,
+	"contacts-tasks-delete":                 catalogTool,
 	"contacts-untag":                        typedTool,
 	"contacts-update":                       typedTool,
 	"countdowns-create":                     typedTool,

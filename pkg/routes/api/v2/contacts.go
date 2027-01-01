@@ -126,8 +126,8 @@ func RegisterContactRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "contacts-update",
 		Summary:     "Update a contact",
-		Description: "Sets a contact's fields: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD) and about. An empty string clears a field. " +
-			"Every field whose value changes is locked, so LinkedIn imports and enrichment won't overwrite it. PUT replaces all fields; use PATCH to change only some.",
+		Description: "Sets a contact's fields: full_name, headline, company, title, location, email, phone, linkedin_url, birthday (YYYY-MM-DD or MM-DD), about, last_contacted and keep_in_touch_days. An empty string clears a field. " +
+			"Every field whose value changes is locked (except the two keep in touch fields, which imports never write), so LinkedIn imports and enrichment won't overwrite it. PUT replaces all fields; use PATCH to change only some.",
 		Method: http.MethodPut,
 		Path:   "/contacts/{id}",
 		Tags:   tags,

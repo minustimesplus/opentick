@@ -1,5 +1,6 @@
 import type {ContactGroup, ContactListItem, ContactSource} from '@/api/types'
 import type {Place} from './geo'
+import {hasField, type CompletenessField} from './people'
 
 export interface PlacePoint {
 	label: string
@@ -24,17 +25,6 @@ export interface GroupCount extends Ranked {
 	hexColor: string
 }
 
-export type CompletenessField =
-	| 'location'
-	| 'company'
-	| 'photo'
-	| 'linkedin'
-	| 'experience'
-	| 'education'
-	| 'email'
-	| 'phone'
-	| 'birthday'
-
 export interface PeopleStats {
 	total: number
 	/** Sorted biggest first, so smaller markers are drawn (and hit-tested) on top. */
@@ -55,6 +45,18 @@ export interface PeopleStats {
 }
 
 const TOP = 8
+
+export const COMPLETENESS_FIELDS: CompletenessField[] = [
+	'location',
+	'company',
+	'photo',
+	'linkedin',
+	'experience',
+	'education',
+	'email',
+	'phone',
+	'birthday',
+]
 
 function byCount<T extends {count: number, name: string}>(a: T, b: T): number {
 	return b.count - a.count || a.name.localeCompare(b.name)
@@ -117,9 +119,6 @@ export function computeStats(
 		if (c.created.length >= 7) bump(perMonth, c.created.slice(0, 7))
 	}
 
-	const has = (s: string) => !!s.trim()
-	const count = (f: (c: ContactListItem) => boolean) => contacts.filter(f).length
-
 	const months = []
 	for (let i = 11; i >= 0; i--) {
 		const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
@@ -150,17 +149,10 @@ export function computeStats(
 			.sort(byCount)
 			.slice(0, TOP),
 		sources: [...sources].map(([source, count]) => ({source, count})).sort((a, b) => b.count - a.count),
-		completeness: [
-			{field: 'location', count: count(c => has(c.location))},
-			{field: 'company', count: count(c => has(c.company))},
-			{field: 'photo', count: count(c => c.has_photo)},
-			{field: 'linkedin', count: count(c => has(c.linkedin_url))},
-			{field: 'experience', count: count(c => c.has_experience)},
-			{field: 'education', count: count(c => c.has_education)},
-			{field: 'email', count: count(c => has(c.email))},
-			{field: 'phone', count: count(c => has(c.phone))},
-			{field: 'birthday', count: count(c => has(c.birthday))},
-		],
+		completeness: COMPLETENESS_FIELDS.map(field => ({
+			field,
+			count: contacts.filter(c => hasField(c, field)).length,
+		})),
 		months,
 		notes,
 	}

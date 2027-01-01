@@ -511,7 +511,7 @@ export interface ContactNote {
 	updated: string
 }
 
-export type ContactSource = 'manual' | 'csv' | 'linkedin' | 'brightdata'
+export type ContactSource = 'manual' | 'csv' | 'vcard' | 'linkedin' | 'brightdata'
 
 /** The scalar fields of a contact a user edits by hand. */
 export type ContactField =
@@ -539,6 +539,9 @@ export interface Contact extends Record<ContactField, string> {
 	notes: ContactNote[]
 	tag_ids: number[]
 	group_ids: number[]
+	task_ids: number[]
+	last_contacted: string
+	keep_in_touch_days: number
 	tags: string[]
 	groups: string[]
 	created: string
@@ -561,6 +564,11 @@ export interface ContactListItem {
 	has_photo: boolean
 	tag_ids: number[]
 	group_ids: number[]
+	task_ids: number[]
+	/** 0001-01-01T00:00:00Z when never set. */
+	last_contacted: string
+	/** 0 when off. */
+	keep_in_touch_days: number
 	schools: string[]
 	notes_count: number
 	has_experience: boolean

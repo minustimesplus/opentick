@@ -2379,6 +2379,11 @@ func hardDeleteTask(s *xorm.Session, t *Task) (err error) {
 		return
 	}
 
+	_, err = s.Where("task_id = ?", t.ID).Delete(&ContactTask{})
+	if err != nil {
+		return
+	}
+
 	_, err = s.Where("task_id = ?", t.ID).Delete(&AgentDispatch{})
 	if err != nil {
 		return

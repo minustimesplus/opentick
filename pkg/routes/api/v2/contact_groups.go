@@ -94,6 +94,15 @@ func RegisterContactGroupRoutes(api huma.API) {
 	}, contactTagsList)
 
 	Register(api, huma.Operation{
+		OperationID: "contact-tags-update",
+		Summary:     "Update a contact tag",
+		Description: "Renames a tag or changes its color, on every contact that has it. Refuses with 409 if another tag has the same name, ignoring case, accents and punctuation. PUT replaces both.",
+		Method:      http.MethodPut,
+		Path:        "/contact-tags/{id}",
+		Tags:        tags,
+	}, contactTagsUpdate)
+
+	Register(api, huma.Operation{
 		OperationID: "contact-tags-delete",
 		Summary:     "Delete a contact tag",
 		Description: "Deletes a tag and removes it from every contact.",
@@ -203,6 +212,20 @@ func contactTagsList(ctx context.Context, _ *struct{}) (*contactTagListBody, err
 	out := &contactTagListBody{}
 	out.Body.Tags = tags
 	return out, nil
+}
+
+func contactTagsUpdate(ctx context.Context, in *struct {
+	ID   int64 `path:"id"`
+	Body models.ContactTag
+}) (*singleBody[models.ContactTag], error) {
+	in.Body.ID = in.ID // URL wins over body
+	_, err := contactsTx(ctx, func(s *xorm.Session, a web.Auth) (bool, error) {
+		return true, models.UpdateContactTag(s, a, &in.Body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &singleBody[models.ContactTag]{Body: &in.Body}, nil
 }
 
 func contactTagsDelete(ctx context.Context, in *struct {

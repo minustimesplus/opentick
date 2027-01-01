@@ -88,8 +88,9 @@ People (the Personal CRM tools, same names and behaviour):
 | `find_contact_by_linkedin` | The contact behind a LinkedIn profile URL. |
 
 Contacts are deleted one at a time: there is no bulk delete. `list_contacts`,
-`get_group` and `linkedin_queue` (the contacts the desktop app reads from
-LinkedIn next) are found with `find_action`. Reading LinkedIn itself happens in
+`get_group`, `update_tag`, `link_task_to_contact`, `unlink_task_from_contact`
+and `linkedin_queue` (the contacts the desktop app reads from LinkedIn next) are
+found with `find_action`. Merging contacts is only in the app. Reading LinkedIn itself happens in
 the desktop app or the browser extension, signed in as you.
 
 Tasks and projects: `tasks_list`, `tasks_read`, `tasks_create`, `tasks_update`,

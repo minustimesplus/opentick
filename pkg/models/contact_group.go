@@ -309,6 +309,44 @@ func DeleteContactTag(s *xorm.Session, a web.Auth, id int64) error {
 	return err
 }
 
+// UpdateContactTag renames one of the user's tags or changes its color.
+// Another tag with the same name (ignoring case, accents and punctuation) is
+// refused, because contacts are tagged by name.
+func UpdateContactTag(s *xorm.Session, a web.Auth, tag *ContactTag) error {
+	if _, isShareAuth := a.(*LinkSharing); isShareAuth {
+		return ErrGenericForbidden{}
+	}
+	tag.Name = strings.TrimSpace(tag.Name)
+	tag.HexColor = utils.NormalizeHex(tag.HexColor)
+	if tag.Name == "" {
+		return ErrContactGroupNameEmpty{}
+	}
+	tags, err := listContactTags(s, a.GetID())
+	if err != nil {
+		return err
+	}
+	var stored *ContactTag
+	for _, t := range tags {
+		if t.ID == tag.ID {
+			stored = t
+			continue
+		}
+		if strings.EqualFold(t.Name, tag.Name) || FoldContactText(t.Name) == FoldContactText(tag.Name) {
+			return ErrContactTagExists{Tag: t.Name}
+		}
+	}
+	if stored == nil {
+		return ErrContactTagDoesNotExist{Tag: strconv.FormatInt(tag.ID, 10)}
+	}
+	stored.Name = tag.Name
+	stored.HexColor = tag.HexColor
+	if _, err := s.ID(stored.ID).Cols("name", "hex_color").Update(stored); err != nil {
+		return err
+	}
+	*tag = *stored
+	return nil
+}
+
 // ContactMembershipKind is what a bulk membership change targets.
 type ContactMembershipKind int
 

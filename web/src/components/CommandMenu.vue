@@ -1,22 +1,35 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, ref, watch} from 'vue'
 import {Command, Search} from 'lucide-vue-next'
+import {useRouter} from 'vue-router'
 import TaskCheckbox from './TaskCheckbox.vue'
+import ContactAvatar from './people/ContactAvatar.vue'
+import type {ContactListItem} from '@/api/types'
 import {useData} from '@/stores/data'
+import {usePeople} from '@/stores/people'
+import {featureOn} from '@/lib/features'
+import {contactSubtitle, findContacts} from '@/lib/people'
 import {t} from '@/lib/i18n'
 import {canRun, formatBinding, runShortcut, SHORTCUT_SECTIONS, type ShortcutId} from '@/lib/shortcuts'
 import {openTaskDrawer} from '@/lib/ui'
 
-/** Ctrl+K: run any shortcut's action by name, or jump to a task. */
+/** Ctrl+K: run any shortcut's action by name, or jump to a task or a contact. */
 const emit = defineEmits<{close: []}>()
 const data = useData()
+const people = usePeople()
+const router = useRouter()
 
 const query = ref('')
 const active = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 
-onMounted(() => inputEl.value?.focus())
+const withPeople = featureOn('people') && !data.local
+
+onMounted(() => {
+	inputEl.value?.focus()
+	if (withPeople) people.ensureLoaded()
+})
 
 /** Shortcuts that make no sense from here: this menu itself, Save, and keys that need the list focused. */
 const HIDDEN = new Set<ShortcutId>(['commandMenu', 'save', 'addBelow', 'addSubtask'])
@@ -24,6 +37,7 @@ const HIDDEN = new Set<ShortcutId>(['commandMenu', 'save', 'addBelow', 'addSubta
 type Item =
 	| {kind: 'command', key: string, id: ShortcutId, label: string, keys: string}
 	| {kind: 'task', key: string, id: number, label: string}
+	| {kind: 'contact', key: string, contact: ContactListItem}
 
 // Read once on open: what the view behind the menu can do.
 const commands = SHORTCUT_SECTIONS.flatMap(s => s.rows)
@@ -39,7 +53,10 @@ const items = computed<Item[]>(() => {
 			.slice(0, 8)
 			.map(task => ({kind: 'task', key: `t:${task.id}`, id: task.id, label: task.title}))
 		: []
-	return [...cmds, ...tasks]
+	const contacts: Item[] = withPeople
+		? findContacts(people.indexed, query.value, 6).map(contact => ({kind: 'contact', key: `p:${contact.id}`, contact}))
+		: []
+	return [...cmds, ...tasks, ...contacts]
 })
 
 watch(query, () => { active.value = 0 })
@@ -53,6 +70,7 @@ function choose(item: Item | undefined) {
 	// After the menu is gone, so the action sees the view, not the menu.
 	nextTick(() => {
 		if (item.kind === 'task') openTaskDrawer(item.id)
+		else if (item.kind === 'contact') router.push(`/people/all/${item.contact.id}`)
 		else runShortcut(item.id)
 	})
 }
@@ -91,11 +109,17 @@ function task(id: number) {
 				<div ref="listEl" class="cmd-list">
 					<template v-for="(item, i) in items" :key="item.key">
 						<div v-if="item.kind === 'task' && (i === 0 || items[i - 1].kind !== 'task')" class="cmd-label">{{ t('tasks') }}</div>
+						<div v-if="item.kind === 'contact' && (i === 0 || items[i - 1].kind !== 'contact')" class="cmd-label">{{ t('people') }}</div>
 						<button class="cmd" :class="{active: i === active}" @mouseenter="active = i" @click="choose(item)">
 							<template v-if="item.kind === 'command'">
 								<Command :size="15" class="ic" />
 								<span class="label">{{ item.label }}</span>
 								<kbd v-if="item.keys">{{ item.keys }}</kbd>
+							</template>
+							<template v-else-if="item.kind === 'contact'">
+								<ContactAvatar :contact="item.contact" :size="22" />
+								<span class="label">{{ item.contact.name }}</span>
+								<span class="sub">{{ contactSubtitle(item.contact) }}</span>
 							</template>
 							<template v-else>
 								<TaskCheckbox v-if="task(item.id)" :done="task(item.id)!.done" :priority="task(item.id)!.priority" @toggle="data.toggleDone(item.id)" />
@@ -187,6 +211,15 @@ function task(id: number) {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.sub {
+	max-width: 45%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: 12px;
+	color: var(--text-3);
 }
 
 kbd {

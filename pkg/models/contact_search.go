@@ -68,7 +68,8 @@ func FoldContactText(text string) string {
 // not nil) with their history, notes, tags and groups, ordered by name.
 func loadFullContacts(s *xorm.Session, userID int64, ids []int64) ([]*Contact, error) {
 	contacts := []*Contact{}
-	q := s.Where("user_id = ?", userID)
+	// The raw import payloads are large and nothing here reads them.
+	q := s.Omit("raw_data").Where("user_id = ?", userID)
 	if ids != nil {
 		q = q.In("id", ids)
 	}
@@ -141,13 +142,17 @@ type ContactListItem struct {
 	HasPhoto    bool    `json:"has_photo"`
 	TagIDs      []int64 `json:"tag_ids"`
 	GroupIDs    []int64 `json:"group_ids"`
+	TaskIDs     []int64 `json:"task_ids" doc:"Ids of the linked tasks."`
+	// See the fields of the same name on Contact.
+	LastContacted   time.Time `json:"last_contacted"`
+	KeepInTouchDays int       `json:"keep_in_touch_days"`
 	// Distinct schools, in the order of the education history.
 	Schools       []string `json:"schools"`
 	NotesCount    int      `json:"notes_count"`
 	HasExperience bool     `json:"has_experience"`
 	HasEducation  bool     `json:"has_education"`
 	// Text the list search matches besides the fields above.
-	SearchText string    `json:"search_text" doc:"About text, degrees, fields of study and past employers and titles, for client-side search."`
+	SearchText string    `json:"search_text" doc:"About text, degrees, fields of study, past employers and titles and the notes, for client-side search."`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
 }
@@ -175,26 +180,29 @@ func GetContactOverview(s *xorm.Session, a web.Auth) (*ContactOverview, error) {
 	}
 	for _, c := range contacts {
 		item := &ContactListItem{
-			ID:            c.ID,
-			Name:          c.Name,
-			Headline:      c.Headline,
-			Company:       c.Company,
-			Title:         c.Title,
-			Location:      c.Location,
-			Email:         c.Email,
-			Phone:         c.Phone,
-			LinkedinURL:   c.LinkedinURL,
-			Birthday:      c.Birthday,
-			Source:        c.Source,
-			HasPhoto:      c.HasPhoto,
-			TagIDs:        c.TagIDs,
-			GroupIDs:      c.GroupIDs,
-			Schools:       []string{},
-			NotesCount:    len(c.Notes),
-			HasExperience: len(c.Experiences) > 0,
-			HasEducation:  len(c.Educations) > 0,
-			Created:       c.Created,
-			Updated:       c.Updated,
+			ID:              c.ID,
+			Name:            c.Name,
+			Headline:        c.Headline,
+			Company:         c.Company,
+			Title:           c.Title,
+			Location:        c.Location,
+			Email:           c.Email,
+			Phone:           c.Phone,
+			LinkedinURL:     c.LinkedinURL,
+			Birthday:        c.Birthday,
+			Source:          c.Source,
+			HasPhoto:        c.HasPhoto,
+			TagIDs:          c.TagIDs,
+			GroupIDs:        c.GroupIDs,
+			TaskIDs:         c.TaskIDs,
+			LastContacted:   c.LastContacted,
+			KeepInTouchDays: c.KeepInTouchDays,
+			Schools:         []string{},
+			NotesCount:      len(c.Notes),
+			HasExperience:   len(c.Experiences) > 0,
+			HasEducation:    len(c.Educations) > 0,
+			Created:         c.Created,
+			Updated:         c.Updated,
 		}
 		extra := []string{c.About}
 		seen := map[string]bool{}
@@ -207,6 +215,9 @@ func GetContactOverview(s *xorm.Session, a web.Auth) (*ContactOverview, error) {
 		}
 		for _, e := range c.Experiences {
 			extra = append(extra, e.Company, e.Title)
+		}
+		for _, n := range c.Notes {
+			extra = append(extra, n.Body)
 		}
 		parts := extra[:0]
 		for _, p := range extra {

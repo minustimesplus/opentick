@@ -222,30 +222,33 @@ type ContactBundleTag struct {
 
 // ContactBundleContact is one contact of a bundle.
 type ContactBundleContact struct {
-	ImportID     string               `json:"import_id" minLength:"1" maxLength:"64" doc:"The contact's id in the source. Importing the same id again updates that contact instead of adding a second one."`
-	FirstName    string               `json:"first_name,omitempty"`
-	LastName     string               `json:"last_name,omitempty"`
-	FullName     string               `json:"full_name,omitempty"`
-	Headline     string               `json:"headline,omitempty"`
-	Company      string               `json:"company,omitempty"`
-	Title        string               `json:"title,omitempty"`
-	Location     string               `json:"location,omitempty"`
-	Email        string               `json:"email,omitempty"`
-	Phone        string               `json:"phone,omitempty"`
-	LinkedinURL  string               `json:"linkedin_url,omitempty"`
-	Birthday     string               `json:"birthday,omitempty"`
-	About        string               `json:"about,omitempty"`
-	Source       string               `json:"source,omitempty"`
-	RawData      string               `json:"raw_data,omitempty" doc:"The raw import payload, as a JSON object in a string."`
-	LockedFields []string             `json:"locked_fields,omitempty"`
-	Created      time.Time            `json:"created,omitempty"`
-	Updated      time.Time            `json:"updated,omitempty"`
-	Experiences  []*ContactExperience `json:"experiences,omitempty"`
-	Educations   []*ContactEducation  `json:"educations,omitempty"`
-	Notes        []*ContactBundleNote `json:"notes,omitempty"`
-	Tags         []string             `json:"tags,omitempty"`
-	Groups       []string             `json:"groups,omitempty"`
-	Statuses     []*ContactBundleStat `json:"linkedin_statuses,omitempty"`
+	ImportID        string               `json:"import_id" minLength:"1" maxLength:"64" doc:"The contact's id in the source. Importing the same id again updates that contact instead of adding a second one."`
+	FirstName       string               `json:"first_name,omitempty"`
+	LastName        string               `json:"last_name,omitempty"`
+	FullName        string               `json:"full_name,omitempty"`
+	Headline        string               `json:"headline,omitempty"`
+	Company         string               `json:"company,omitempty"`
+	Title           string               `json:"title,omitempty"`
+	Location        string               `json:"location,omitempty"`
+	Email           string               `json:"email,omitempty"`
+	Phone           string               `json:"phone,omitempty"`
+	LinkedinURL     string               `json:"linkedin_url,omitempty"`
+	Birthday        string               `json:"birthday,omitempty"`
+	About           string               `json:"about,omitempty"`
+	LastContacted   time.Time            `json:"last_contacted,omitempty"`
+	KeepInTouchDays int                  `json:"keep_in_touch_days,omitempty" minimum:"0" maximum:"3650"`
+	Source          string               `json:"source,omitempty"`
+	RawData         string               `json:"raw_data,omitempty" doc:"The raw import payload, as a JSON object in a string."`
+	LockedFields    []string             `json:"locked_fields,omitempty"`
+	Created         time.Time            `json:"created,omitempty"`
+	Updated         time.Time            `json:"updated,omitempty"`
+	Experiences     []*ContactExperience `json:"experiences,omitempty"`
+	Educations      []*ContactEducation  `json:"educations,omitempty"`
+	Notes           []*ContactBundleNote `json:"notes,omitempty"`
+	Tags            []string             `json:"tags,omitempty"`
+	Groups          []string             `json:"groups,omitempty"`
+	TaskIDs         []int64              `json:"task_ids,omitempty" doc:"Ids of the linked tasks, in account exports. Ignored on import, as task ids differ between servers."`
+	Statuses        []*ContactBundleStat `json:"linkedin_statuses,omitempty"`
 }
 
 // ContactBundleNote is a note of a bundle contact.
@@ -297,7 +300,7 @@ func importedContactLocks(names []string) []string {
 
 func importedContactSource(source string) string {
 	switch source {
-	case ContactSourceCSV, ContactSourceLinkedin, ContactSourceBrightData:
+	case ContactSourceCSV, ContactSourceVcard, ContactSourceLinkedin, ContactSourceBrightData:
 		return source
 	case "scraper":
 		return ContactSourceLinkedin
@@ -369,25 +372,27 @@ func (bc *ContactBundleContact) toContact(userID int64) *Contact {
 		raw = ""
 	}
 	c := &Contact{
-		UserID:       userID,
-		FirstName:    strings.TrimSpace(bc.FirstName),
-		LastName:     strings.TrimSpace(bc.LastName),
-		FullName:     strings.TrimSpace(bc.FullName),
-		Headline:     strings.TrimSpace(bc.Headline),
-		Company:      strings.TrimSpace(bc.Company),
-		Title:        strings.TrimSpace(bc.Title),
-		Location:     strings.TrimSpace(bc.Location),
-		Email:        strings.TrimSpace(bc.Email),
-		Phone:        strings.TrimSpace(bc.Phone),
-		LinkedinURL:  NormalizeLinkedinURL(bc.LinkedinURL),
-		Birthday:     NormalizeBirthday(bc.Birthday),
-		About:        strings.TrimSpace(bc.About),
-		Source:       importedContactSource(bc.Source),
-		RawData:      raw,
-		LockedFields: importedContactLocks(bc.LockedFields),
-		ImportID:     bc.ImportID,
-		Created:      bc.Created,
-		Updated:      bc.Updated,
+		UserID:          userID,
+		FirstName:       strings.TrimSpace(bc.FirstName),
+		LastName:        strings.TrimSpace(bc.LastName),
+		FullName:        strings.TrimSpace(bc.FullName),
+		Headline:        strings.TrimSpace(bc.Headline),
+		Company:         strings.TrimSpace(bc.Company),
+		Title:           strings.TrimSpace(bc.Title),
+		Location:        strings.TrimSpace(bc.Location),
+		Email:           strings.TrimSpace(bc.Email),
+		Phone:           strings.TrimSpace(bc.Phone),
+		LinkedinURL:     NormalizeLinkedinURL(bc.LinkedinURL),
+		Birthday:        NormalizeBirthday(bc.Birthday),
+		About:           strings.TrimSpace(bc.About),
+		LastContacted:   bc.LastContacted,
+		KeepInTouchDays: bc.KeepInTouchDays,
+		Source:          importedContactSource(bc.Source),
+		RawData:         raw,
+		LockedFields:    importedContactLocks(bc.LockedFields),
+		ImportID:        bc.ImportID,
+		Created:         bc.Created,
+		Updated:         bc.Updated,
 	}
 	if c.FirstName == "" && c.LastName == "" {
 		c.FirstName, c.LastName = splitContactName(c.FullName)

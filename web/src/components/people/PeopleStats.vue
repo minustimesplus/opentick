@@ -8,8 +8,9 @@ import Popover from '@/components/Popover.vue'
 import type {ContactListItem, ContactSource} from '@/api/types'
 import {usePeople} from '@/stores/people'
 import {loadGeo, type Geo} from '@/lib/geo'
-import {centroid, computeStats, type CompletenessField} from '@/lib/peopleStats'
-import {contactSubtitle, nameColor} from '@/lib/people'
+import {centroid, computeStats} from '@/lib/peopleStats'
+import {contactSubtitle, nameColor, noFacets, type ContactFacets} from '@/lib/people'
+import {COMPLETENESS_LABELS, SOURCE_LABELS} from '@/lib/peopleLabels'
 import {intlLocale, t, type MessageKey} from '@/lib/i18n'
 import {prefs} from '@/lib/prefs'
 import {clamp, startResize} from '@/lib/resize'
@@ -98,26 +99,17 @@ const topPlaces = computed(() => (stats.value?.places ?? [])
 	.filter(p => p.precise)
 	.slice(0, 8))
 
-const COMPLETENESS: Record<CompletenessField, MessageKey> = {
-	location: 'contactLocation',
-	company: 'contactCompany',
-	photo: 'statsPhoto',
-	linkedin: 'contactLinkedin',
-	experience: 'contactExperience',
-	education: 'contactEducation',
-	email: 'email',
-	phone: 'contactPhone',
-	birthday: 'contactBirthday',
+function sourceLabel(s: ContactSource): string {
+	if (s === 'manual') return t('statsSourceManual')
+	return SOURCE_LABELS[s] ? t(SOURCE_LABELS[s]) : s
 }
 
-const SOURCES: Record<ContactSource, MessageKey> = {
-	manual: 'statsSourceManual',
-	csv: 'contactSourceCsv',
-	linkedin: 'contactSourceLinkedin',
-	brightdata: 'contactSourceBrightdata',
+/** Opens the list with just the contacts behind a bar. */
+function showOnly(facets: Partial<ContactFacets>) {
+	people.query = ''
+	people.facets = {...noFacets(), ...facets}
+	router.push('/people/all')
 }
-
-const sourceLabel = (s: ContactSource) => SOURCES[s] ? t(SOURCES[s]) : s
 
 const months = computed(() => {
 	const list = stats.value?.months ?? []
@@ -243,29 +235,44 @@ const pct = (n: number, max: number) => Math.max(0, Math.min(100, n / Math.max(m
 
 				<section class="card">
 					<h3>{{ t('statsCompleteness') }}</h3>
-					<div v-for="c in stats.completeness" :key="c.field" class="bar-row">
+					<button
+						v-for="c in stats.completeness"
+						:key="c.field"
+						class="bar-row clickable"
+						@click="showOnly({missing: c.field})"
+					>
 						<span class="bar-text">
-							<span class="bar-label">{{ t(COMPLETENESS[c.field]) }}</span>
+							<span class="bar-label">{{ t(COMPLETENESS_LABELS[c.field]) }}</span>
 							<span class="muted">{{ stats.total ? Math.floor(c.count * 100 / stats.total) : 0 }}%</span>
 						</span>
 						<span class="track"><span class="fill" :style="{width: pct(c.count, stats.total) + '%'}" /></span>
-					</div>
+					</button>
 				</section>
 
 				<section class="card">
 					<h3>{{ t('statsTopCompanies') }}</h3>
-					<div v-for="c in stats.companies" :key="c.name" class="bar-row">
+					<button
+						v-for="c in stats.companies"
+						:key="c.name"
+						class="bar-row clickable"
+						@click="showOnly({company: c.name})"
+					>
 						<span class="bar-text"><span class="bar-label">{{ c.name }}</span><span class="muted">{{ c.count }}</span></span>
 						<span class="track"><span class="fill" :style="{width: pct(c.count, stats.companies[0].count) + '%'}" /></span>
-					</div>
+					</button>
 				</section>
 
 				<section class="card">
 					<h3>{{ t('statsTopSchools') }}</h3>
-					<div v-for="s in stats.schools" :key="s.name" class="bar-row">
+					<button
+						v-for="s in stats.schools"
+						:key="s.name"
+						class="bar-row clickable"
+						@click="showOnly({school: s.name})"
+					>
 						<span class="bar-text"><span class="bar-label">{{ s.name }}</span><span class="muted">{{ s.count }}</span></span>
 						<span class="track"><span class="fill" :style="{width: pct(s.count, stats.schools[0].count) + '%'}" /></span>
-					</div>
+					</button>
 					<div v-if="!stats.schools.length" class="muted small">{{ t('statsNoSchools') }}</div>
 				</section>
 

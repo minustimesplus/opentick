@@ -1,6 +1,9 @@
 import {describe, expect, it} from 'vitest'
 import type {ContactListItem} from '@/api/types'
-import {contactSubtitle, filterContacts, fold, indexContacts, initials, nameColor, sortContacts, truncateText} from './people'
+import {
+	birthdays, contactSubtitle, duplicateKey, facetValues, filterContacts, findContacts, fold, indexContacts, initials,
+	nameColor, nextBirthday, noFacets, overdueContacts, possibleDuplicates, sortContacts, touchDueIn, truncateText,
+} from './people'
 
 function contact(patch: Partial<ContactListItem>): ContactListItem {
 	return {
@@ -18,6 +21,9 @@ function contact(patch: Partial<ContactListItem>): ContactListItem {
 		has_photo: false,
 		tag_ids: [],
 		group_ids: [],
+		task_ids: [],
+		last_contacted: '0001-01-01T00:00:00Z',
+		keep_in_touch_days: 0,
 		schools: [],
 		notes_count: 0,
 		has_experience: false,
@@ -116,5 +122,109 @@ describe('truncateText', () => {
 
 	it('cuts mid-word when no break is close', () => {
 		expect(truncateText('Supercalifragilistic expialidocious', 10)).toBe('Supercalif…')
+	})
+})
+
+describe('facets', () => {
+	const bcg = contact({id: 1, name: 'A', company: 'BCG', schools: ['Yale University', 'Yale University'], email: 'a@b.c'})
+	const bcgX = contact({id: 2, name: 'B', company: 'BCG X', location: 'Paris, France'})
+	const other = contact({id: 3, name: 'C', company: 'BCG', has_photo: true})
+	const indexed = indexContacts([bcg, bcgX, other], new Map(), new Map())
+	const ids = (facets: object) => filterContacts(indexed, {query: '', facets: {...noFacets(), ...facets}}).map(c => c.id)
+
+	it('takes a picked value exactly and typed text as a part', () => {
+		expect(ids({company: 'BCG'})).toEqual([1, 3])
+		expect(ids({company: 'bcg'})).toEqual([1, 2, 3])
+		expect(ids({location: 'paris'})).toEqual([2])
+		expect(ids({school: 'yale'})).toEqual([1])
+	})
+
+	it('combines, and finds what is missing', () => {
+		expect(ids({missing: 'photo'})).toEqual([1, 2])
+		expect(ids({missing: 'email', company: 'BCG'})).toEqual([3])
+		expect(ids({})).toEqual([1, 2, 3])
+	})
+
+	it('lists values by how common they are', () => {
+		expect(facetValues([bcgX, bcg, other], 'company')).toEqual(['BCG', 'BCG X'])
+		expect(facetValues([bcg], 'school')).toEqual(['Yale University'])
+	})
+})
+
+describe('findContacts', () => {
+	it('puts name matches first and respects the limit', () => {
+		const list = [
+			contact({id: 1, name: 'Zoe', company: 'Anna Ltd'}),
+			contact({id: 2, name: 'Joanna Doe'}),
+			contact({id: 3, name: 'Anna Smith'}),
+		]
+		const indexed = indexContacts(list, new Map(), new Map())
+		expect(findContacts(indexed, 'anna', 5).map(c => c.id)).toEqual([3, 2, 1])
+		expect(findContacts(indexed, 'anna', 1).map(c => c.id)).toEqual([3])
+		expect(findContacts(indexed, ' ', 5)).toEqual([])
+	})
+})
+
+describe('keep in touch', () => {
+	const now = new Date(2026, 11, 26, 15)
+	const at = (last_contacted: string, keep_in_touch_days: number) => contact({last_contacted, keep_in_touch_days})
+
+	it('counts from the last contact, else from when they were added', () => {
+		expect(touchDueIn(at('2026-12-20T00:00:00Z', 7), now)).toBe(1)
+		expect(touchDueIn(at('2026-12-19T00:00:00Z', 7), now)).toBe(0)
+		expect(touchDueIn(at('2026-12-01T00:00:00Z', 7), now)).toBe(-18)
+		expect(touchDueIn(contact({keep_in_touch_days: 90, created: '2026-12-26T12:00:00Z'}), now)).toBe(90)
+		expect(touchDueIn(at('2020-01-01T00:00:00Z', 0), now)).toBeNull()
+	})
+
+	it('lists who is due, the longest overdue first', () => {
+		const list = [
+			{...at('2026-12-19T00:00:00Z', 7), id: 1},
+			{...at('2026-12-01T00:00:00Z', 7), id: 2},
+			{...at('2026-12-25T00:00:00Z', 7), id: 3},
+			{...at('2020-01-01T00:00:00Z', 0), id: 4},
+		]
+		expect(overdueContacts(list, now).map(c => c.id)).toEqual([2, 1])
+	})
+})
+
+describe('birthdays', () => {
+	const now = new Date(2026, 11, 26, 15)
+
+	it('finds the next one, with the age when the year is known', () => {
+		expect(nextBirthday('1990-12-26', now)).toMatchObject({days: 0, age: 36})
+		expect(nextBirthday('1990-12-25', now)).toMatchObject({days: 364, age: 37})
+		expect(nextBirthday('01-02', now)).toMatchObject({days: 7, age: null})
+		expect(nextBirthday('02-29', now)!.date).toEqual(new Date(2027, 1, 28))
+		expect(nextBirthday('', now)).toBeNull()
+		expect(nextBirthday('soon', now)).toBeNull()
+	})
+
+	it('sorts the soonest first and skips unknown ones', () => {
+		const list = [
+			contact({id: 1, birthday: '1990-12-25'}),
+			contact({id: 2, birthday: ''}),
+			contact({id: 3, birthday: '12-31'}),
+		]
+		expect(birthdays(list, now).map(b => b.contact.id)).toEqual([3, 1])
+	})
+})
+
+describe('possibleDuplicates', () => {
+	const list = [
+		contact({id: 1, name: 'Anna Smith'}),
+		contact({id: 2, name: 'anna  smíth', email: 'anna@x.org'}),
+		contact({id: 3, name: 'A. S.', email: 'Anna@x.org'}),
+		contact({id: 4, name: 'Bob'}),
+		contact({id: 5, name: 'Bob'}),
+		contact({id: 6, name: 'Cy Lee', linkedin_url: 'https://www.linkedin.com/in/cy'}),
+	]
+
+	it('groups shared names, emails and profiles, but not lone first names', () => {
+		expect(possibleDuplicates(list).map(g => g.map(c => c.id))).toEqual([[1, 2, 3]])
+	})
+
+	it('leaves out what the user said is not one', () => {
+		expect(possibleDuplicates(list, [duplicateKey([list[2], list[0], list[1]])])).toEqual([])
 	})
 })

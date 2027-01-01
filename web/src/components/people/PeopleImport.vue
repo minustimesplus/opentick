@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {onMounted, ref} from 'vue'
-import {Copy, KeyRound, LogIn, LogOut, Upload} from 'lucide-vue-next'
+import {Copy, Download, KeyRound, LogIn, LogOut, Upload} from 'lucide-vue-next'
 import {usePeople} from '@/stores/people'
 import {api} from '@/api/client'
 import type {ApiPermissions, ApiToken} from '@/api/types'
+import {downloadBlob} from '@/lib/backup'
 import {addDays} from '@/lib/dates'
 import {t} from '@/lib/i18n'
 import {toast} from '@/lib/toast'
@@ -77,6 +78,30 @@ async function pick(e: Event) {
 	if (res) result.value = t('importResult', {created: res.created, updated: res.updated})
 }
 
+const vcardInput = ref<HTMLInputElement | null>(null)
+const vcardBusy = ref(false)
+const vcardResult = ref('')
+
+async function pickVcard(e: Event) {
+	const input = e.target as HTMLInputElement
+	const file = input.files?.[0]
+	input.value = ''
+	if (!file || vcardBusy.value) return
+	vcardBusy.value = true
+	vcardResult.value = ''
+	const res = await people.importVcard(await file.text())
+	vcardBusy.value = false
+	if (res) vcardResult.value = t('importResult', {created: res.created, updated: res.updated})
+}
+
+async function exportVcard() {
+	if (vcardBusy.value) return
+	vcardBusy.value = true
+	const file = await people.exportVcard()
+	vcardBusy.value = false
+	if (file) downloadBlob(file, 'contacts.vcf')
+}
+
 async function createExtensionToken() {
 	if (creatingToken.value) return
 	creatingToken.value = true
@@ -135,6 +160,19 @@ async function copy(value: string) {
 					<Upload :size="15" /> {{ importing ? t('importing') : t('importChooseCsv') }}
 				</button>
 				<span v-if="result" class="result">{{ result }}</span>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>{{ t('vcardTitle') }}</h2>
+			<p>{{ t('vcardHint') }}</p>
+			<input ref="vcardInput" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden @change="pickVcard">
+			<div class="row">
+				<button class="btn primary" :aria-disabled="vcardBusy" @click="!vcardBusy && vcardInput?.click()">
+					<Upload :size="15" /> {{ t('vcardChoose') }}
+				</button>
+				<button class="btn" :aria-disabled="vcardBusy" @click="exportVcard"><Download :size="15" /> {{ t('vcardExport') }}</button>
+				<span v-if="vcardResult" class="result">{{ vcardResult }}</span>
 			</div>
 		</section>
 
