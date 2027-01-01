@@ -2,7 +2,7 @@ import {ref} from 'vue'
 import {createRouter, createWebHistory} from 'vue-router'
 import {openSettings, ui} from './lib/ui'
 import {getToken} from './api/client'
-import {routeAllowed} from './lib/features'
+import {featureOn, routeAllowed} from './lib/features'
 import {OAUTH_AUTHORIZE_PATH, takeOAuthReturn} from './lib/oauthReturn'
 import {INVITE_PATH, rememberInviteToken} from './lib/inviteLink'
 import {DEMO, HOSTED_SIGNUP_URL} from './lib/localMode'
@@ -20,7 +20,8 @@ export const router = createRouter({
 		{path: '/statistics', name: 'statistics', component: () => import('./views/StatisticsView.vue')},
 		{path: '/habits/:habitId?', name: 'habits', component: () => import('./views/HabitsView.vue')},
 		{path: '/focus', name: 'focus', component: () => import('./views/FocusView.vue')},
-		{path: '/blocker', name: 'blocker', component: () => import('./views/BlockerView.vue')},
+		// The Blocker lives in the Focus view; its own page is only for when Focus is turned off.
+		{path: '/blocker', name: 'blocker', component: () => import('./views/BlockerView.vue'), beforeEnter: () => featureOn('pomo') ? '/focus' : true},
 		{path: '/countdowns', name: 'countdowns', component: () => import('./views/CountdownsView.vue')},
 		{path: '/people/:list?/:contactId?', name: 'people', component: () => import('./views/PeopleView.vue')},
 		{path: '/plan', name: 'plan', component: () => import('./views/PlanView.vue')},

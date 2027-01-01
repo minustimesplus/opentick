@@ -57,6 +57,7 @@ const allItems = computed(() => [
 	{key: 'calendar', feature: 'calendar', icon: CalendarIcon, to: '/calendar', active: route.path.startsWith('/calendar'), title: t('week')},
 	{key: 'habits', feature: 'habit', icon: HabitIcon, to: '/habits', active: route.path.startsWith('/habits'), title: t('habits')},
 	{key: 'focus', feature: 'pomo', icon: FocusIcon, to: '/focus', active: route.path.startsWith('/focus'), title: t('focus')},
+	// Only when Focus is off: the Blocker normally lives in the Focus view.
 	{key: 'blocker', icon: BlockerIcon, to: '/blocker', active: route.path.startsWith('/blocker'), title: t('blocker')},
 	{key: 'countdowns', feature: 'countdown', icon: CountdownIcon, to: '/countdowns', active: route.path.startsWith('/countdowns'), title: t('countdowns')},
 	{key: 'people', feature: 'people', icon: PeopleIcon, to: lastPeoplePath.value, active: route.path.startsWith('/people'), title: t('people')},
@@ -73,7 +74,7 @@ const items = computed(() => {
 	const byKey = new Map(allItems.value.map(i => [i.key, i]))
 	return order.value
 		.map(k => byKey.get(k)!)
-		.filter(i => (!i.feature || featureOn(i.feature as Feature)) && (i.key !== 'people' || !data.local) && (i.key !== 'blocker' || blockerAvailable))
+		.filter(i => (!i.feature || featureOn(i.feature as Feature)) && (i.key !== 'people' || !data.local) && (i.key !== 'blocker' || (blockerAvailable && !featureOn('pomo'))))
 })
 
 // Reordering the view icons by dragging them up or down (left or right in the
@@ -347,7 +348,7 @@ const shortcuts = computed(() => allShortcuts
 		>
 			<component :is="i.icon" :size="24" />
 			<span v-if="i.key === 'blocker' && blocker.activeLists.length" class="dot running" />
-			<span v-if="i.key === 'focus' && focus.state.running" class="dot running" :class="{break: focus.state.phase === 'break'}" />
+			<span v-if="i.key === 'focus' && (focus.state.running || blocker.activeLists.length)" class="dot running" :class="{break: focus.state.running && focus.state.phase === 'break'}" />
 		</RouterLink>
 		<div class="spacer" />
 		<button

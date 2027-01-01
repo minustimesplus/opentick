@@ -1,7 +1,7 @@
 import {expect, test, type Page} from '@playwright/test'
 
 /** Stands in for the desktop app and its root helper, whose rules are tested in blocker/. */
-async function openBlocker(page: Page, installed: boolean) {
+async function mockDesktop(page: Page, installed: boolean) {
 	await page.addInitScript(isInstalled => {
 		let lists: Record<string, unknown>[] = []
 		const status = () => ({
@@ -72,9 +72,16 @@ async function openBlocker(page: Page, installed: boolean) {
 			},
 		})
 	}, installed)
+}
+
+/** The Blocker lives in the Focus view's left sidebar. */
+async function openBlocker(page: Page, installed: boolean) {
+	await mockDesktop(page, installed)
 	await page.goto('/')
 	await page.getByRole('button', {name: 'Use without an account'}).click()
-	await page.locator('.rail a[href="/blocker"]').click()
+	await expect(page.locator('.rail a[href="/blocker"]')).toHaveCount(0)
+	await page.locator('.rail a[href="/focus"]').click()
+	await expect(page.locator('.blocker-pane')).toBeVisible()
 }
 
 test('installs the helper', async ({page}) => {
@@ -98,7 +105,7 @@ test('turns a list on, and off again only with its password', async ({page}) => 
 	await page.getByRole('textbox', {name: 'Password'}).fill('hunter22')
 	await page.getByRole('button', {name: 'Save'}).click()
 
-	const card = page.locator('.card', {hasText: 'Fun'})
+	const card = page.locator('.blocker-pane .card', {hasText: 'Fun'})
 	const toggle = card.getByRole('switch')
 	await expect(card).toContainText('1 website · 1 app')
 	await toggle.click()
@@ -113,4 +120,27 @@ test('turns a list on, and off again only with its password', async ({page}) => 
 	await page.getByLabel('Enter the password').fill('hunter22')
 	await page.getByRole('button', {name: 'Turn off'}).click()
 	await expect(toggle).not.toBeChecked()
+})
+
+test('remembers collapsed sidebars after a reload', async ({page}) => {
+	await openBlocker(page, true)
+	await page.getByRole('button', {name: 'Hide Blocker'}).click()
+	await page.getByRole('button', {name: 'Hide overview'}).click()
+	await expect(page.locator('.blocker-pane')).toHaveCount(0)
+	await expect(page.locator('.stats-pane')).toHaveCount(0)
+
+	await page.reload()
+	await expect(page.locator('.focus-view .clock')).toBeVisible()
+	await expect(page.locator('.blocker-pane')).toHaveCount(0)
+	await expect(page.locator('.stats-pane')).toHaveCount(0)
+
+	await page.getByRole('button', {name: 'Show Blocker'}).click()
+	await expect(page.locator('.blocker-pane')).toBeVisible()
+	await expect(page.locator('.stats-pane')).toHaveCount(0)
+})
+
+test('/blocker leads to the Focus view', async ({page}) => {
+	await openBlocker(page, true)
+	await page.goto('/blocker')
+	await expect(page).toHaveURL(/\/focus$/)
 })
