@@ -46,8 +46,15 @@ data class AgentConfig(
     @SerialName("claude_token_set") val claudeTokenSet: Boolean = false,
     @SerialName("instinct_email") val instinctEmail: String = "",
     @SerialName("mailer_enabled") val mailerEnabled: Boolean = false,
+    /** The hermes_ fields are missing on older servers. */
+    @SerialName("hermes_available") val hermesAvailable: Boolean = false,
+    @SerialName("hermes_enabled") val hermesEnabled: Boolean = false,
+    @SerialName("hermes_key_set") val hermesKeySet: Boolean = false,
 ) {
     fun ready(agent: String) = if (agent == "claude") claudeFireUrl.isNotBlank() && claudeTokenSet else instinctEmail.isNotBlank() && mailerEnabled
+
+    /** Whether the chat with Hermes is set up, like the web's hermesOn. */
+    val hermesReady get() = hermesAvailable && hermesEnabled && hermesKeySet
 }
 
 @Serializable
@@ -396,34 +403,38 @@ class Api(private val prefs: Prefs) {
     }
 
     /** Sends any body (JSON, multipart) and returns the raw response bytes, refreshing the session on 401. */
-    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?, client: OkHttpClient = http): ByteArray {
+    private fun sendRaw(method: String, path: String, body: okhttp3.RequestBody?, client: OkHttpClient = http): ByteArray =
+        open(method, path, body, client).use { it.body?.bytes() ?: ByteArray(0) }
+
+    /** Like [sendRaw], but returns the successful response unread, for streams. The caller closes it. */
+    private fun open(method: String, path: String, body: okhttp3.RequestBody?, client: OkHttpClient = http, accept: String = "application/json"): Response {
         var token = prefs.accessToken ?: throw AuthExpiredException()
         if (tokenExpiresSoon(token) && prefs.refreshToken != null) {
             if (refresh(token)) token = prefs.accessToken!!
         }
-        var res = execute(method, path, body, token, client)
+        var res = execute(method, path, body, token, client, accept)
         if (res.code == 401) {
             res.close()
             if (!refresh(token)) throw AuthExpiredException()
-            res = execute(method, path, body, prefs.accessToken!!, client)
+            res = execute(method, path, body, prefs.accessToken!!, client, accept)
             if (res.code == 401) {
                 res.close()
                 throw AuthExpiredException()
             }
         }
-        res.use {
-            val bytes = it.body?.bytes() ?: ByteArray(0)
-            if (!it.isSuccessful) throw ApiException(it.code, errorMessage(String(bytes, Charsets.UTF_8), it.code))
-            return bytes
+        if (!res.isSuccessful) {
+            val text = res.use { it.body?.string().orEmpty() }
+            throw ApiException(res.code, errorMessage(text, res.code))
         }
+        return res
     }
 
-    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String, client: OkHttpClient = http): Response {
+    private fun execute(method: String, path: String, body: okhttp3.RequestBody?, token: String, client: OkHttpClient = http, accept: String = "application/json"): Response {
         val rb = body ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody(null) else null
         val req = Request.Builder().url(base() + path)
             .method(method, rb)
             .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
+            .header("Accept", accept)
             .build()
         return client.newCall(req).execute()
     }
@@ -872,6 +883,46 @@ class Api(private val prefs: Prefs) {
     fun sendToAgent(taskId: Long, agent: String, extra: String): AgentDispatch = json.decodeFromString(
         send("POST", "/tasks/$taskId/agent-dispatches", buildJsonObject { put("agent", agent); put("extra_prompt", extra) }, false),
     )
+
+    // ─── Chat with Hermes (see docs/hermes.md) ──────────────────────────
+
+    // The server sends a ping every 5 seconds, so a longer silence means the connection is gone.
+    private val streamHttp by lazy { http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build() }
+
+    private fun runPath(runId: String) = "/agents/chat/runs/" + java.net.URLEncoder.encode(runId, "UTF-8").replace("+", "%20")
+
+    fun chatSessions(): List<ApiAgentChat> = getAll("/agents/chat/sessions", maxPages = 2)
+
+    /** A conversation with its messages. Marks it as read. */
+    fun chatSession(id: Long): ApiAgentChatWithMessages = json.decodeFromString(send("GET", "/agents/chat/sessions/$id", null, false))
+
+    fun deleteChatSession(id: Long) {
+        send("DELETE", "/agents/chat/sessions/$id", null, false)
+    }
+
+    /** Starts answering a message, in the lasting conversation unless [sessionId] names an older one. */
+    fun sendChatMessage(message: String, sessionId: Long, timezone: String): ApiAgentChat = json.decodeFromString(
+        send("POST", "/agents/chat/runs", buildJsonObject {
+            put("message", message)
+            if (sessionId > 0) put("session_id", sessionId)
+            put("timezone", timezone)
+        }, false),
+    )
+
+    /** The events of an answer, from its beginning. Blocks until the server answers. */
+    fun chatEvents(runId: String): ChatEventStream {
+        val res = open("GET", "${runPath(runId)}/events", null, streamHttp, "text/event-stream")
+        val source = res.body!!.source()
+        return ChatEventStream({ source.readUtf8Line() }, { json.decodeFromString(ApiChatEvent.serializer(), it) }, res::close)
+    }
+
+    fun answerApproval(runId: String, approvalId: String, approve: Boolean) {
+        send("POST", "${runPath(runId)}/approval", buildJsonObject { put("id", approvalId); put("approve", approve) }, false)
+    }
+
+    fun stopChat(runId: String) {
+        send("POST", "${runPath(runId)}/stop", null, false)
+    }
 
     fun logout() {
         runCatching { send("POST", "/logout", null, false) }

@@ -3,8 +3,7 @@
 [Hermes](https://hermesagent.com) is an AI agent you run yourself. Connected to
 OpenTick, it answers in the AI chat: it reads your tasks, searches the web,
 remembers what you tell it, and asks before it changes a task. It works in the
-desktop app and in the browser, also on a phone. The native Android app has no
-chat yet.
+desktop app, in the browser and in the Android app.
 
 The chat is off until you set it up, in two steps.
 
@@ -143,6 +142,16 @@ chats keep working as before, apart from OpenTick.
 - Only text is passed on, not pictures or files.
 - Commands such as `/new` don't reach the shared conversation.
 - If you delete the conversation in OpenTick, the next one has a new ID.
+
+## On Android
+
+Once Hermes is connected (step 2, on the web), the Android app offers the chat
+as **Hermes** in the list drawer, as a tab you can add under **Settings → Tab
+Bar**, and as **Ask Hermes** in a task's menu. It is the same lasting
+conversation, with the same approval cards, past conversations and dictation.
+When Hermes writes on its own, for example about new email, the phone shows a
+notification; it notices with the background sync, so within about half an
+hour. Plan my day and Gemini stay on the web and desktop apps.
 
 ## Good to know
 
