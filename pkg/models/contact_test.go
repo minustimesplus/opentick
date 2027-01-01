@@ -38,6 +38,9 @@ func TestNormalizeLinkedinURL(t *testing.T) {
 		"http://linkedin.com/in/ada?trk=abc":      "https://www.linkedin.com/in/ada",
 		"de.linkedin.com/in/ada#experience":       "https://www.linkedin.com/in/ada",
 		"https://www.linkedin.com/in/jean-dupont": "https://www.linkedin.com/in/jean-dupont",
+		"jean-dupont":                             "jean-dupont",
+		"javascript:alert(1)":                     "",
+		"javascript:alert(1)//x":                  "https://www.linkedin.com//x",
 	} {
 		assert.Equal(t, want, NormalizeLinkedinURL(in), in)
 	}

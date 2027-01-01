@@ -197,6 +197,10 @@ func NormalizeLinkedinURL(url string) string {
 	withoutScheme := strings.TrimPrefix(strings.TrimPrefix(c, "https://"), "http://")
 	i := strings.Index(withoutScheme, "/")
 	if i < 0 {
+		// A handle has no colon; javascript: and the like must not end up in a link.
+		if strings.Contains(withoutScheme, ":") {
+			return ""
+		}
 		if !strings.Contains(withoutScheme, ".") {
 			return strings.ToLower(c)
 		}

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +29,8 @@ import (
 
 	"code.vikunja.io/api/pkg/utils"
 	"code.vikunja.io/api/pkg/version"
+
+	"code.dny.dev/ssrf"
 )
 
 // maxFeedSize caps how much of a feed is read; larger calendars are rejected.
@@ -136,6 +139,14 @@ func describeRequestError(err error) string {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timed out"
+	}
+	// These two would name addresses of the server's own network.
+	if errors.Is(err, ssrf.ErrProhibitedIP) {
+		return "its address is on a private network"
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "its name could not be resolved"
 	}
 	return err.Error()
 }

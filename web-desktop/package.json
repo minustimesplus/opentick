@@ -16,6 +16,7 @@
     "build:web": "cd ../web && npm ci && WEB_OUT_DIR=../web-desktop/app npm run build",
     "build:blocker": "cd ../blocker && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o ../web-desktop/opentick-blockerd .",
     "start": "electron .",
+    "test": "node --test",
     "dist": "electron-builder --linux deb AppImage --publish never"
   },
   "build": {
@@ -27,6 +28,7 @@
       "main.js",
       "linkedin.js",
       "gemini.js",
+      "loopback.js",
       "blocker.js",
       "preload.js",
       "icon.png",

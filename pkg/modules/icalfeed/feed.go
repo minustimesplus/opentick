@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,7 +42,20 @@ const (
 	maxIterationsPerEvent = 200000
 	// MaxEvents caps the number of occurrences returned from one expansion.
 	MaxEvents = 5000
+	// maxRuleLength and maxRuleInterval are far above what calendars write; the
+	// rrule library panics on or runs out of memory with much larger values.
+	maxRuleLength   = 1000
+	maxRuleInterval = 100000
+	// maxTimesPerDay caps the BYHOUR, BYMINUTE and BYSECOND combinations of a rule.
+	maxTimesPerDay = 1440
 )
+
+// expandBudget is how long one expansion may spend on recurring events. Feeds
+// come from anyone, so many expensive rules must not keep the server busy.
+// A var for tests.
+var expandBudget = 5 * time.Second
+
+var errUnsupportedRule = errors.New("the recurrence rule is not supported")
 
 // Event is one concrete occurrence of a calendar event.
 type Event struct {
@@ -374,6 +388,7 @@ func (f *Feed) Expand(from, to time.Time, loc *time.Location) []*Event {
 		}
 	}
 
+	deadline := time.Now().Add(expandBudget)
 	out := []*Event{}
 	for _, se := range f.events {
 		if se.recurrenceID != nil {
@@ -389,7 +404,10 @@ func (f *Feed) Expand(from, to time.Time, loc *time.Location) []*Event {
 			out = appendIfOverlaps(out, se, se.start.t, from, to, loc, false)
 			continue
 		}
-		out = append(out, se.expandRecurring(from, to, loc, overridden[se.uid])...)
+		if time.Now().After(deadline) {
+			continue
+		}
+		out = append(out, se.expandRecurring(from, to, loc, overridden[se.uid], deadline)...)
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {
@@ -445,7 +463,58 @@ func appendIfOverlaps(out []*Event, se *sourceEvent, start, from, to time.Time, 
 	return out
 }
 
-func (se *sourceEvent) expandRecurring(from, to time.Time, loc *time.Location, overrides []stamp) []*Event {
+// parseRule parses an RRULE and refuses those the rrule library can't expand in
+// a reasonable time: it looks for the next match of a rule more frequent than
+// daily one step at a time, forever when there is none.
+func parseRule(rule string, loc *time.Location, start time.Time) (*rrule.ROption, error) {
+	if len(rule) > maxRuleLength {
+		return nil, errUnsupportedRule
+	}
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
+	if err != nil {
+		return nil, err
+	}
+	if opt.Interval < 0 || opt.Interval > maxRuleInterval {
+		return nil, errUnsupportedRule
+	}
+	if max(len(opt.Byhour), 1)*max(len(opt.Byminute), 1)*max(len(opt.Bysecond), 1) > maxTimesPerDay {
+		return nil, errUnsupportedRule
+	}
+	switch opt.Freq {
+	case rrule.MINUTELY, rrule.SECONDLY:
+		if hasByParts(opt) {
+			return nil, errUnsupportedRule
+		}
+	case rrule.HOURLY:
+		if !hourlyRuleMatches(opt, start.Hour()) {
+			return nil, errUnsupportedRule
+		}
+	case rrule.YEARLY, rrule.MONTHLY, rrule.WEEKLY, rrule.DAILY:
+	}
+	return opt, nil
+}
+
+func hasByParts(opt *rrule.ROption) bool {
+	return len(opt.Bysetpos)+len(opt.Bymonth)+len(opt.Bymonthday)+len(opt.Byyearday)+len(opt.Byweekno)+
+		len(opt.Byweekday)+len(opt.Byhour)+len(opt.Byminute)+len(opt.Bysecond)+len(opt.Byeaster) > 0
+}
+
+// hourlyRuleMatches reports whether stepping by the interval ever reaches an hour in BYHOUR.
+func hourlyRuleMatches(opt *rrule.ROption, startHour int) bool {
+	if len(opt.Byhour) == 0 {
+		return true
+	}
+	hour := startHour
+	for range 24 {
+		if slices.Contains(opt.Byhour, hour) {
+			return true
+		}
+		hour = (hour + max(opt.Interval, 1)) % 24
+	}
+	return false
+}
+
+func (se *sourceEvent) expandRecurring(from, to time.Time, loc *time.Location, overrides []stamp, deadline time.Time) []*Event {
 	// Work in the event's own time base: real instants for zoned events,
 	// UTC-stored wall clocks for all-day and floating ones.
 	base := se.start.t
@@ -465,7 +534,7 @@ func (se *sourceEvent) expandRecurring(from, to time.Time, loc *time.Location, o
 	set := &rrule.Set{}
 	set.DTStart(base)
 	for _, r := range se.rrules {
-		opt, err := rrule.StrToROptionInLocation(r, base.Location())
+		opt, err := parseRule(r, base.Location(), base)
 		if err != nil {
 			continue
 		}
@@ -500,6 +569,9 @@ func (se *sourceEvent) expandRecurring(from, to time.Time, loc *time.Location, o
 	var out []*Event
 	next := set.Iterator()
 	for i := 0; i < maxIterationsPerEvent && len(out) < maxOccurrencesPerEvent; i++ {
+		if i%100 == 0 && time.Now().After(deadline) {
+			break
+		}
 		occ, ok := next()
 		if !ok || occ.After(latest) {
 			break

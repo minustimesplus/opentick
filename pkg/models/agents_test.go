@@ -364,11 +364,38 @@ func TestDispatchTasksToListAgent(t *testing.T) {
 		s := db.NewSession()
 		_, err := s.Exec("UPDATE project_agent_settings SET agent = 'claude', agent_user_id = 2 WHERE project_id = 1")
 		require.NoError(t, err)
+		_, err = s.Insert(&ProjectUser{ProjectID: 1, UserID: 2, Permission: PermissionWrite})
+		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
 
 		events.TestListener(t, &TaskCreatedEvent{Task: &Task{ID: 1, ProjectID: 1}, Doer: &user.User{ID: 1}}, &DispatchTasksToListAgent{})
 		assert.Empty(t, *fired)
 		db.AssertExists(t, "agent_dispatches", map[string]any{"task_id": 1, "status": "failed", "automatic": true, "created_by_id": 2}, false)
+	})
+	t.Run("sends nothing to a user who can no longer write to the list", func(t *testing.T) {
+		for name, permission := range map[string]Permission{
+			"removed":   PermissionUnknown,
+			"read only": PermissionRead,
+		} {
+			t.Run(name, func(t *testing.T) {
+				db.LoadAndAssertFixtures(t)
+				fired, _ := fakeAgents(t, nil)
+				s := db.NewSession()
+				// User 1's agent is set up, but list 2 belongs to user 3.
+				_, err := s.Insert(&ProjectAgentSettings{ProjectID: 2, Agent: AgentClaude, AgentUserID: 1})
+				require.NoError(t, err)
+				if permission != PermissionUnknown {
+					_, err = s.Insert(&ProjectUser{ProjectID: 2, UserID: 1, Permission: permission})
+					require.NoError(t, err)
+				}
+				require.NoError(t, s.Commit())
+				s.Close()
+
+				events.TestListener(t, &TaskCreatedEvent{Task: &Task{ID: 13, ProjectID: 2}, Doer: &user.User{ID: 3}}, &DispatchTasksToListAgent{})
+				assert.Empty(t, *fired)
+				db.AssertMissing(t, "agent_dispatches", map[string]any{"automatic": true})
+			})
+		}
 	})
 }

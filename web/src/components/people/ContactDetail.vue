@@ -49,7 +49,7 @@ function show(c: Contact | null) {
 interface FieldDef {
 	key: ContactField
 	label: MessageKey
-	href?: (value: string) => string
+	href?: (value: string) => string | undefined
 	hint?: MessageKey
 	long?: boolean
 }
@@ -61,7 +61,7 @@ const FIELDS: FieldDef[] = [
 	{key: 'location', label: 'contactLocation'},
 	{key: 'email', label: 'email', href: v => `mailto:${v}`},
 	{key: 'phone', label: 'contactPhone', href: v => `tel:${v}`},
-	{key: 'linkedin_url', label: 'contactLinkedin', href: v => v},
+	{key: 'linkedin_url', label: 'contactLinkedin', href: v => /^https:\/\//i.test(v) ? v : undefined},
 	{key: 'birthday', label: 'contactBirthday', hint: 'contactBirthdayHint'},
 	{key: 'about', label: 'about', long: true},
 ]
@@ -502,7 +502,7 @@ function onScroll() {
 								{{ contact[f.key] ? (f.key === 'linkedin_url' ? shortUrl(contact[f.key]) : contact[f.key]) : t('contactAddField', {field: t(f.label).toLowerCase()}) }}
 							</button>
 							<a
-								v-if="f.href && contact[f.key]"
+								v-if="f.href && contact[f.key] && f.href(contact[f.key])"
 								class="open"
 								:href="f.href(contact[f.key])"
 								target="_blank"

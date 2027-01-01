@@ -180,26 +180,40 @@ func processUnread(c *imapclient.Client) error {
 	section := &imap.FetchItemBodySection{Peek: true}
 	for start := 0; start < len(uids); start += fetchBatchSize {
 		batch := uids[start:min(start+fetchBatchSize, len(uids))]
-		msgs, err := c.Fetch(imap.UIDSetNum(batch...), &imap.FetchOptions{
-			UID:         true,
-			RFC822Size:  true,
-			BodySection: []*imap.FetchItemBodySection{section},
+		// Sizes first: anyone can mail the address, so a body is only
+		// downloaded once it is known to be small enough.
+		sizes, err := c.Fetch(imap.UIDSetNum(batch...), &imap.FetchOptions{
+			UID:        true,
+			RFC822Size: true,
 		}).Collect()
 		if err != nil {
 			return err
 		}
-		done := make([]imap.UID, 0, len(msgs))
-		for _, msg := range msgs {
+		done := make([]imap.UID, 0, len(sizes))
+		small := make([]imap.UID, 0, len(sizes))
+		for _, msg := range sizes {
 			if msg.RFC822Size > maxMailBytes {
 				log.Warningf("[inbound mail] skipping mail %d: %d bytes is too large", msg.UID, msg.RFC822Size)
 				done = append(done, msg.UID)
 				continue
 			}
-			if err := Process(msg.FindBodySection(section)); err != nil {
-				log.Errorf("[inbound mail] could not apply mail %d, will retry: %s", msg.UID, err)
-				continue
+			small = append(small, msg.UID)
+		}
+		if len(small) > 0 {
+			msgs, err := c.Fetch(imap.UIDSetNum(small...), &imap.FetchOptions{
+				UID:         true,
+				BodySection: []*imap.FetchItemBodySection{section},
+			}).Collect()
+			if err != nil {
+				return err
 			}
-			done = append(done, msg.UID)
+			for _, msg := range msgs {
+				if err := Process(msg.FindBodySection(section)); err != nil {
+					log.Errorf("[inbound mail] could not apply mail %d, will retry: %s", msg.UID, err)
+					continue
+				}
+				done = append(done, msg.UID)
+			}
 		}
 		if len(done) == 0 {
 			continue
