@@ -202,4 +202,21 @@ class ScreenshotTest {
             shot("20_smart_list_settings")
         }
     }
+
+    @Test
+    fun voiceSettings() {
+        val prefs = ApplicationProvider.getApplicationContext<OpenTickApp>().prefs
+        prefs.setMode(AccountMode.SERVER)
+        prefs.setHermesReady(true)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("Open lists").performClick()
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("General").performScrollTo().performClick()
+            compose.onNodeWithText("Send dictated chat messages automatically").performScrollTo()
+            shot("voice_settings")
+            compose.onNodeWithText("Voice input for tasks").performClick()
+            compose.onNodeWithText("Voice input in the chat").performClick()
+            shot("voice_settings_off")
+        }
+    }
 }

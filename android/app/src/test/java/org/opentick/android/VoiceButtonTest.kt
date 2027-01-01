@@ -1,5 +1,7 @@
 package org.opentick.android
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +14,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.opentick.android.data.AccountMode
 import org.opentick.android.ui.components.QuickAddSheet
+import org.opentick.android.ui.components.VoiceButton
+import org.opentick.android.ui.components.rememberVoiceField
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -43,5 +47,27 @@ class VoiceButtonTest {
         fields[1].requestFocus()
         fields[1].assertIsFocused()
         assertTrue(mic().top >= title.bottom)
+    }
+
+    @Test
+    fun taskAndChatMicrophonesTurnOffSeparately() {
+        val prefs = (RuntimeEnvironment.getApplication() as OpenTickApp).prefs
+        compose.setContent {
+            Column {
+                VoiceButton(rememberVoiceField("") {}, focused = true)
+                VoiceButton(rememberVoiceField("") {}, focused = true, inChat = true)
+            }
+        }
+        fun mics(count: Int) = compose.onAllNodesWithContentDescription("Dictate").assertCountEquals(count)
+
+        mics(2)
+        compose.runOnIdle { prefs.setVoiceTasks(false) }
+        mics(1)
+        compose.runOnIdle { prefs.setVoiceAi(false) }
+        mics(0)
+        compose.runOnIdle { prefs.setVoiceTasks(true) }
+        mics(1)
+        compose.runOnIdle { prefs.setVoiceAi(true) }
+        mics(2)
     }
 }

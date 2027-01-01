@@ -146,7 +146,7 @@ fun QuickAddSheet(
                         maxLines = 4,
                     )
                 }
-                VoiceButton(textField, titleFocused, ::dictated)
+                VoiceButton(textField, titleFocused, onDone = ::dictated)
             }
             val descField = rememberVoiceField(desc) { desc = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +157,7 @@ fun QuickAddSheet(
                         cursorBrush = SolidColor(Accent), modifier = Modifier.fillMaxWidth().onFocusChanged { descFocused = it.isFocused }, maxLines = 4,
                     )
                 }
-                VoiceButton(descField, descFocused, ::dictated)
+                VoiceButton(descField, descFocused, onDone = ::dictated)
             }
             val chips = buildList {
                 (tags + parsed?.labels.orEmpty()).distinct().forEach { add("#$it" to Accent) }

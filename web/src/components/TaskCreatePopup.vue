@@ -110,7 +110,7 @@ function onClose() {
 				</button>
 			</header>
 			<div class="tcp-body">
-				<VoiceInput :target="titleEl" class="title-mic" @done="dictated" />
+				<VoiceInput v-if="prefs.voiceTasks" :target="titleEl" class="title-mic" @done="dictated" />
 				<input
 					ref="titleEl"
 					v-model="title"
@@ -194,8 +194,9 @@ function onClose() {
 }
 
 .title-mic { position: absolute; right: 12px; }
+.title-mic + .tcp-title { width: calc(100% - 36px); }
 .tcp-title {
-	width: calc(100% - 36px);
+	width: 100%;
 	border: none;
 	outline: none;
 	background: none;

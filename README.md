@@ -96,6 +96,8 @@ Set `ASSEMBLYAI_API_KEY` in the OpenTick **server** environment and restart the 
 
 Use the microphone in Quick Add, task titles, task descriptions (tap existing notes to edit on Android), or desktop chat. Grant microphone permission, speak, then select the checkmark to transcribe. Recording stops at five minutes and waits for confirmation. Cancel before finishing to discard it. Review the inserted text before sending a chat or creating a task. Existing task edits autosave as usual.
 
+To hide the microphone, turn off voice input for tasks or for the chat in Settings → More (Settings → General on Android). Each has its own switch, saved per device.
+
 Dictation requires a connection. OpenTick forwards recordings to AssemblyAI's EU endpoint, without adding them to the sync queue or saving them as attachments. Provider retention and charges apply even if you dismiss an already submitted request. Each server process accepts up to ten recordings per user per minute.
 
 ## AI assistants and the command line

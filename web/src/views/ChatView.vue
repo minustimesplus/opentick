@@ -291,7 +291,7 @@ async function apply(m: ChatMessage) {
 				:aria-label="t('chatPlaceholder')"
 				@keydown.enter.exact="!$event.isComposing && ($event.preventDefault(), send())"
 			/>
-			<VoiceInput :target="inputEl" @done="prefs.voiceSendAi && send()" />
+			<VoiceInput v-if="prefs.voiceAi" :target="inputEl" @done="prefs.voiceSendAi && send()" />
 			<button
 				v-if="ai.answering && ai.runId"
 				type="button"
