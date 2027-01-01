@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.PushPin
@@ -145,6 +146,7 @@ fun TaskActionsSheet(vm: MainViewModel, taskId: Long, onDismiss: () -> Unit) {
             ActionRow(Icons.Outlined.ContentCopy, "Duplicate") { vm.duplicate(task); onDismiss() }
             if (vm.agentsAvailable()) {
                 HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
+                if (vm.hermesAvailable()) ActionRow(Icons.Outlined.AutoAwesome, "Ask Hermes") { vm.askHermes(task.id) }
                 for (a in AGENTS) ActionRow(Icons.Outlined.SmartToy, "Send to ${agentName(a)}") {
                     onDismiss()
                     vm.agentSend.value = task.id to a

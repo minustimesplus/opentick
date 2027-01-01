@@ -151,6 +151,8 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // A fake server for the Hermes chat (see HermesChatStoreTest).
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // Screenshots of real screens on the JVM, compared with TickTick (see ScreenshotTest).
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.40.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.40.1")

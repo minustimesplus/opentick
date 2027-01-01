@@ -113,7 +113,15 @@ class MainActivity : ComponentActivity() {
             "matrix" -> Tab.MATRIX
             "calendar" -> Tab.CALENDAR
             "habits" -> Tab.HABITS
+            "chat" -> Tab.CHAT
             else -> null
+        }
+        // From a notification that Hermes wrote.
+        intent.getLongExtra(EXTRA_OPEN_CHAT, 0).takeIf { it != 0L }?.let {
+            intent.removeExtra(EXTRA_OPEN_CHAT)
+            vm.openTaskId.value = null
+            vm.pages.clear()
+            vm.chat.open(it)
         }
         if (tab != null) {
             if (intent.getBooleanExtra(EXTRA_FROM_WIDGET, false)) vm.openTaskId.value = null
@@ -139,5 +147,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_QUICK_ADD = "quick_add"
         const val EXTRA_OPEN_HABIT = "open_habit"
         const val EXTRA_OPEN_PAGE = "open_page"
+        /** A Hermes conversation to open in the chat. */
+        const val EXTRA_OPEN_CHAT = "open_chat"
     }
 }

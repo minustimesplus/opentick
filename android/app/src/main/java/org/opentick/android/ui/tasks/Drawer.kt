@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AssignmentInd
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.FilterAlt
@@ -105,6 +106,7 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
     val p = LocalExtra.current
     val counts = vm.counts(data)
     val smart = remember(views, legacy, data, counts, trashFull) { vm.visibleSmartLists(data, counts, trashFull) }
+    val hermes by vm.prefs.hermesReady.collectAsState()
     LaunchedEffect(views, legacy) { vm.probeTrash() }
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var creatingList by remember { mutableStateOf(false) }
@@ -171,6 +173,12 @@ fun ListDrawer(vm: MainViewModel, onPicked: () -> Unit) {
                 }
                 item {
                     DrawerItem({ Icon(Icons.Outlined.HourglassEmpty, null, tint = Orange, modifier = Modifier.size(23.dp)) }, "Countdowns", null, false) { page(Page.COUNTDOWNS) }
+                }
+                if (hermes && vm.agentsAvailable()) item {
+                    DrawerItem({ Icon(Icons.Outlined.AutoAwesome, null, tint = Accent, modifier = Modifier.size(23.dp)) }, "Hermes", null, false) {
+                        onPicked()
+                        vm.showTab.value = org.opentick.android.ui.Tab.CHAT
+                    }
                 }
                 if ("tags" in smart) {
                     item {

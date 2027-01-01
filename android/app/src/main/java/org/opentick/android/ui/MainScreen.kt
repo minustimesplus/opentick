@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DrawerValue
@@ -52,6 +53,10 @@ import kotlinx.coroutines.launch
 import org.opentick.android.data.AccountMode
 import org.opentick.android.ui.auth.LoginScreen
 import org.opentick.android.ui.calendar.CalendarScreen
+import org.opentick.android.ui.chat.ChatScreen
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import org.opentick.android.ui.components.CalendarDayIcon
 import org.opentick.android.ui.components.HabitTabIcon
 import org.opentick.android.ui.habits.HabitsScreen
@@ -92,7 +97,8 @@ enum class Tab(val title: String, val description: String) {
     HABITS("Habit", "Develop a habit and track your weight."),
     PEOPLE("People", "Keep your contacts, their history and notes."),
     POMO("Pomodoro", "Use the Pomo timer to keep focus."),
-    SEARCH("Search", "Do a quick search easily.");
+    SEARCH("Search", "Do a quick search easily."),
+    CHAT("Hermes", "Ask your Hermes agent about your tasks and the web.");
 
     companion object {
         fun parse(pref: String): List<Tab> {
@@ -111,16 +117,20 @@ fun TabIcon(tab: Tab, color: Color, modifier: Modifier = Modifier) = when (tab) 
     Tab.PEOPLE -> Icon(Icons.Rounded.People, null, tint = color, modifier = modifier.size(30.dp))
     Tab.POMO -> PomoTabIcon(color, modifier)
     Tab.SEARCH -> Icon(Icons.Rounded.Search, null, tint = color, modifier = modifier.size(30.dp))
+    Tab.CHAT -> Icon(Icons.Rounded.AutoAwesome, null, tint = color, modifier = modifier.size(27.dp))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: String?, onOAuthErrorShown: () -> Unit) {
     val tabsPref by vm.prefs.tabs.collectAsState()
     val tabs = Tab.parse(tabsPref)
     var tab by rememberSaveable { mutableStateOf(tabRequest?.first ?: Tab.TASKS) }
     LaunchedEffect(tabRequest) { if (tabRequest != null) tab = tabRequest.first }
-    // Pomodoro, and a tab a widget asked for, open even when they're not in the tab bar.
-    if (tab !in tabs && tab != Tab.POMO && tab != tabRequest?.first) tab = Tab.TASKS
+    val showTab by vm.showTab.collectAsState()
+    LaunchedEffect(showTab) { showTab?.let { tab = it; vm.showTab.value = null } }
+    // Pomodoro, the chat, and a tab a widget asked for, open even when they're not in the tab bar.
+    if (tab !in tabs && tab != Tab.POMO && tab != Tab.CHAT && tab != tabRequest?.first) tab = Tab.TASKS
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -194,9 +204,11 @@ fun MainScreen(vm: MainViewModel, tabRequest: Pair<Tab, Int>?, oauthError: Strin
                         Tab.PEOPLE -> PeopleScreen(vm)
                         Tab.POMO -> FocusScreen(vm)
                         Tab.SEARCH -> SearchTab(vm)
+                        Tab.CHAT -> ChatScreen(vm)
                     }
                 }
-                BottomBar(tabs, tab) { tab = it }
+                // The chat's field sits on the keyboard, without the tabs in between.
+                if (!(tab == Tab.CHAT && WindowInsets.isImeVisible)) BottomBar(tabs, tab) { tab = it }
             }
         }
 

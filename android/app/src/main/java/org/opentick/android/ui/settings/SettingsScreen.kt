@@ -180,7 +180,9 @@ fun TabBarSettings(vm: MainViewModel) {
     val p = LocalExtra.current
     val tabsPref by vm.prefs.tabs.collectAsState()
     val enabled = Tab.parse(tabsPref)
-    val disabled = Tab.entries.filter { it !in enabled }
+    val hermes by vm.prefs.hermesReady.collectAsState()
+    // The chat is only offered once Hermes is connected.
+    val disabled = Tab.entries.filter { it !in enabled && (it != Tab.CHAT || hermes) }
     fun save(list: List<Tab>) = vm.prefs.setTabs(list.joinToString(",") { it.name })
 
     SettingsPage("Tab Bar", vm::back) {
@@ -438,10 +440,15 @@ fun GeneralSettings(vm: MainViewModel) {
         )
         if (vm.prefs.mode.collectAsState().value == AccountMode.SERVER) {
             var voiceSend by remember { mutableStateOf(vm.prefs.voiceSendTasks) }
+            var voiceSendAi by remember { mutableStateOf(vm.prefs.voiceSendAi) }
+            val hermes by vm.prefs.hermesReady.collectAsState()
             Label("Voice input")
             SettingsCard {
                 SwitchRow("Add dictated tasks automatically", "When off, the transcript stays in the field so you can edit it first.", voiceSend) {
                     voiceSend = it; vm.prefs.voiceSendTasks = it
+                }
+                if (hermes) SwitchRow("Send dictated chat messages automatically", "Dictation in the Hermes chat is sent as soon as it is transcribed.", voiceSendAi) {
+                    voiceSendAi = it; vm.prefs.voiceSendAi = it
                 }
             }
         }

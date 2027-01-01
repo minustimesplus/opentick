@@ -21,6 +21,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val app = applicationContext as OpenTickApp
         if (app.prefs.mode.value != AccountMode.SERVER) return Result.success()
+        org.opentick.android.reminders.HermesNotifier.check(app)
         if (app.repo.sync()) return Result.success()
         val state = app.repo.syncState.value
         // Expired sessions need the user; retrying won't help.

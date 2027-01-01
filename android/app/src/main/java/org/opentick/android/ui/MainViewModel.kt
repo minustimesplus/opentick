@@ -108,6 +108,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val statistics = org.opentick.android.ui.stats.StatisticsStore(ot.api, prefs, viewModelScope)
     /** Focus / Pomodoro session history and stats. */
     val focus = org.opentick.android.ui.focus.FocusStore(ot.api, prefs, viewModelScope)
+    private var chatSync: kotlinx.coroutines.Job? = null
+    /** The chat with the user's Hermes agent (online only). */
+    val chat = org.opentick.android.ui.chat.ChatStore(ot.api, prefs, viewModelScope) {
+        // A step of Hermes may have changed tasks; several steps in a row sync once.
+        chatSync?.cancel()
+        chatSync = viewModelScope.launch {
+            kotlinx.coroutines.delay(1500)
+            repo.sync()
+        }
+    }
     /** Shared WebView host and import state machine for LinkedIn profiles. */
     val linkedinHost = org.opentick.android.linkedin.LinkedinWebHost(app)
     val linkedin = org.opentick.android.ui.people.LinkedinImportStore(
@@ -146,6 +156,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A widget's + asked for quick add in this tab; the tab opens it and clears this. */
     val quickAddTab = MutableStateFlow<Tab?>(null)
 
+    /** A tab to switch to, e.g. the chat from "Ask Hermes"; MainScreen switches and clears this. */
+    val showTab = MutableStateFlow<Tab?>(null)
+
     fun open(page: Page) { pages.add(page) }
     fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
 
@@ -165,6 +178,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // forgets them.
         viewModelScope.launch {
             prefs.mode.collect { if (it == AccountMode.SERVER) feeds.preload() else feeds.forget() }
+        }
+        // Whether Hermes is set up decides where the chat is offered.
+        viewModelScope.launch {
+            prefs.mode.collect { if (it == AccountMode.SERVER) chat.checkSetup() }
         }
         // The habit widgets show what the Habits tab loaded and changed.
         viewModelScope.launch {
@@ -507,6 +524,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun sendToAgent(taskId: Long, agent: String, extra: String): AgentDispatch {
         val id = serverIdOf(taskId) ?: throw java.io.IOException("Connect to the internet to send this task.")
         return withContext(Dispatchers.IO) { ot.api.sendToAgent(id, agent, extra) }
+    }
+
+    /** The chat with Hermes is offered with a server account, the AI feature on and Hermes connected on the web. */
+    fun hermesAvailable(): Boolean = agentsAvailable() && prefs.hermesReady.value
+
+    /** Opens the chat with [taskId] attached to the next message. */
+    fun askHermes(taskId: Long) {
+        chat.about.value = taskId
+        actionsTaskId.value = null
+        openTaskId.value = null
+        pages.clear()
+        showTab.value = Tab.CHAT
+    }
+
+    /** A task as Hermes writes it, [[server id|title]], syncing first if it was made offline. */
+    suspend fun chatMention(taskId: Long): String {
+        val id = serverIdOf(taskId) ?: throw java.io.IOException("Connect to the internet to ask about this task.")
+        val title = repo.getTask(taskId)?.title.orEmpty().replace("]]", "] ]").replace("\n", " ")
+        return "[[$id|$title]]"
     }
 
     /** Link to the task in the web app. */

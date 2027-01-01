@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Link
@@ -216,6 +217,11 @@ fun TaskDetailScreen(vm: MainViewModel, taskId: Long, onClose: () -> Unit) {
                                 text = { Text("Duplicate") },
                                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
                                 onClick = { menu = false; vm.duplicate(t) },
+                            )
+                            if (vm.hermesAvailable()) DropdownMenuItem(
+                                text = { Text("Ask Hermes") },
+                                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                onClick = { menu = false; vm.askHermes(t.id) },
                             )
                             if (vm.agentsAvailable()) {
                                 for (a in AGENTS) DropdownMenuItem(

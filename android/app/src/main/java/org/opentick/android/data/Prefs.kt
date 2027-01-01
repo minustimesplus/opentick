@@ -92,6 +92,25 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("voice_send_tasks", true)
         set(v) = sp.edit().putBoolean("voice_send_tasks", v).apply()
 
+    /** Send a dictated chat message as soon as it is transcribed (Settings → General), like the web's voiceSendAi. */
+    var voiceSendAi: Boolean
+        get() = sp.getBoolean("voice_send_ai", true)
+        set(v) = sp.edit().putBoolean("voice_send_ai", v).apply()
+
+    /** Whether the server account has a Hermes agent connected (set up on the web), as last seen. */
+    private val _hermesReady = MutableStateFlow(sp.getBoolean("hermes_ready", false))
+    val hermesReady: StateFlow<Boolean> = _hermesReady
+    fun setHermesReady(v: Boolean) {
+        if (v == _hermesReady.value) return
+        sp.edit().putBoolean("hermes_ready", v).apply()
+        _hermesReady.value = v
+    }
+
+    /** Unread Hermes conversations already notified about, so each one is only notified once; null before the first look. */
+    var notifiedChats: Set<String>?
+        get() = sp.getStringSet("notified_chats", null)
+        set(v) = sp.edit().putStringSet("notified_chats", v).apply()
+
     var focusMinutes: Int
         get() = sp.getInt("focus_minutes", 25)
         set(v) = sp.edit().putInt("focus_minutes", v).apply()
@@ -239,7 +258,9 @@ class Prefs(context: Context) {
             .remove("username").remove("display_name").remove("last_sync")
             .remove("views").remove("views_snapshot").remove("hidden_calendars")
             .remove("ignored_phone_matches").remove("pending_linkedin_url")
+            .remove("hermes_ready").remove("notified_chats")
             .apply()
+        _hermesReady.value = false
         _views.value = Views()
         _hiddenCalendars.value = emptySet()
         setMode(AccountMode.NONE)
