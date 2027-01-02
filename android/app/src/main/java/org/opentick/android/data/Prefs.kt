@@ -87,6 +87,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("reminders", true)
         set(v) = sp.edit().putBoolean("reminders", v).apply()
 
+    /** Show the dictation microphone in task fields (Settings → General). */
+    private val _voiceTasks = MutableStateFlow(sp.getBoolean("voice_tasks", true))
+    val voiceTasks: StateFlow<Boolean> = _voiceTasks
+    fun setVoiceTasks(v: Boolean) { sp.edit().putBoolean("voice_tasks", v).apply(); _voiceTasks.value = v }
+
+    /** Show the dictation microphone in the Hermes chat (Settings → General), like the web's voiceAi. */
+    private val _voiceAi = MutableStateFlow(sp.getBoolean("voice_ai", true))
+    val voiceAi: StateFlow<Boolean> = _voiceAi
+    fun setVoiceAi(v: Boolean) { sp.edit().putBoolean("voice_ai", v).apply(); _voiceAi.value = v }
+
     /** Add a new task as soon as its dictation is transcribed (Settings → General). */
     var voiceSendTasks: Boolean
         get() = sp.getBoolean("voice_send_tasks", true)

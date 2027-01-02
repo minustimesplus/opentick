@@ -60,14 +60,22 @@ const calendarList = computed({
 		<h2 class="s-title">{{ t('voiceInput') }}</h2>
 		<div class="s-card">
 			<div class="s-row">
+				<span>{{ t('voiceAi') }}</span>
+				<SettingToggle v-model="prefs.voiceAi" />
+			</div>
+			<div v-if="prefs.voiceAi" class="s-row">
 				<span>{{ t('voiceSendAi') }}</span>
 				<SettingToggle v-model="prefs.voiceSendAi" />
 			</div>
 			<div class="s-row">
+				<span>{{ t('voiceTasks') }}</span>
+				<SettingToggle v-model="prefs.voiceTasks" />
+			</div>
+			<div v-if="prefs.voiceTasks" class="s-row">
 				<span>{{ t('voiceSendTasks') }}</span>
 				<SettingToggle v-model="prefs.voiceSendTasks" />
 			</div>
-			<div class="s-desc">{{ t('voiceSendDesc') }}</div>
+			<div v-if="prefs.voiceAi || prefs.voiceTasks" class="s-desc">{{ t('voiceSendDesc') }}</div>
 		</div>
 	</template>
 </template>

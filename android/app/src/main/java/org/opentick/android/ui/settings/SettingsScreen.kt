@@ -442,12 +442,16 @@ fun GeneralSettings(vm: MainViewModel) {
             var voiceSend by remember { mutableStateOf(vm.prefs.voiceSendTasks) }
             var voiceSendAi by remember { mutableStateOf(vm.prefs.voiceSendAi) }
             val hermes by vm.prefs.hermesReady.collectAsState()
+            val voiceTasks by vm.prefs.voiceTasks.collectAsState()
+            val voiceAi by vm.prefs.voiceAi.collectAsState()
             Label("Voice input")
             SettingsCard {
-                SwitchRow("Add dictated tasks automatically", "When off, the transcript stays in the field so you can edit it first.", voiceSend) {
+                SwitchRow("Voice input for tasks", "Show the microphone in task titles and descriptions.", voiceTasks, vm.prefs::setVoiceTasks)
+                if (voiceTasks) SwitchRow("Add dictated tasks automatically", "When off, the transcript stays in the field so you can edit it first.", voiceSend) {
                     voiceSend = it; vm.prefs.voiceSendTasks = it
                 }
-                if (hermes) SwitchRow("Send dictated chat messages automatically", "Dictation in the Hermes chat is sent as soon as it is transcribed.", voiceSendAi) {
+                if (hermes) SwitchRow("Voice input in the chat", "Show the microphone in the Hermes chat.", voiceAi, vm.prefs::setVoiceAi)
+                if (hermes && voiceAi) SwitchRow("Send dictated chat messages automatically", "Dictation in the Hermes chat is sent as soon as it is transcribed.", voiceSendAi) {
                     voiceSendAi = it; vm.prefs.voiceSendAi = it
                 }
             }

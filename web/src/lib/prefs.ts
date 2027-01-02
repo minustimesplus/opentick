@@ -86,6 +86,9 @@ export interface Prefs {
 	aiModel: string
 	/** Who answers in the chat when both are set up; empty is Hermes. */
 	aiChatWith: '' | 'hermes' | 'gemini'
+	/** Show the dictation microphone in the chat, and in task titles and descriptions. */
+	voiceAi: boolean
+	voiceTasks: boolean
 	/** Send a chat message, or add the new task, as soon as its dictation is transcribed. */
 	voiceSendAi: boolean
 	voiceSendTasks: boolean
@@ -220,6 +223,8 @@ const defaults: Prefs = {
 	matrixOrder: {},
 	aiModel: '',
 	aiChatWith: '',
+	voiceAi: true,
+	voiceTasks: true,
 	voiceSendAi: true,
 	voiceSendTasks: true,
 	planStart: 9 * 60,

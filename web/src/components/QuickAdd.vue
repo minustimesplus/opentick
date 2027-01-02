@@ -331,7 +331,7 @@ async function submit() {
 					@keydown="onKeydown"
 				>
 			</div>
-			<VoiceInput :target="input" @done="prefs.voiceSendTasks && submit()" />
+			<VoiceInput v-if="prefs.voiceTasks" :target="input" @done="prefs.voiceSendTasks && submit()" />
 			<div v-if="focused || text" class="tools" @mousedown.prevent>
 				<button ref="dateBtn" class="tool" :class="{on: !!pickedDate}" :title="t('date')" @click="pickingDate = true">
 					<CalendarDays :size="16" /><span v-if="pickedLabel" class="tool-label">{{ pickedLabel }}</span>

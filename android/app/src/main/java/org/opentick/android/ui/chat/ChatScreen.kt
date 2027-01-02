@@ -431,7 +431,7 @@ private fun Composer(vm: MainViewModel, byServerId: Map<Long, TaskEntity>) {
                 ),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).onFocusChanged { focused = it.isFocused },
             )
-            VoiceButton(field, focused) { if (vm.prefs.voiceSendAi) send(field.value.text) }
+            VoiceButton(field, focused, inChat = true) { if (vm.prefs.voiceSendAi) send(field.value.text) }
             if (answering && runId.isNotEmpty()) {
                 SendButton(Icons.Rounded.Stop, "Stop", enabled = !stopping) { chat.stop() }
             } else {

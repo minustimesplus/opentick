@@ -428,3 +428,33 @@ test('keeps a dictated message in the field when sending is turned off', async (
 	await expect(page.getByPlaceholder('Ask about your tasks')).toHaveValue('Remind me to buy milk')
 	expect(server.sent).toHaveLength(0)
 })
+
+test('turns voice input off and on separately for the chat and for tasks', async ({page}) => {
+	await signIn(page, 'connected')
+	const mic = page.getByRole('button', {name: 'Dictate'})
+	const dialog = page.getByRole('dialog', {name: 'Settings'})
+	const toggle = async (label: string) => {
+		// The chat's text field takes the focus, and shortcuts don't work in there.
+		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+		await page.locator('body').press('g')
+		await page.locator('body').press('s')
+		await dialog.locator('.nav-item').filter({hasText: 'More'}).click()
+		await dialog.locator('.s-row').filter({hasText: label}).getByRole('switch').click()
+		await page.keyboard.press('Escape')
+		await expect(dialog).toHaveCount(0)
+	}
+	const quickAdd = page.locator('.qa')
+	await expect(quickAdd.getByRole('button', {name: 'Dictate'})).toBeVisible()
+
+	await toggle('Voice input for tasks')
+	await expect(mic).toHaveCount(0)
+	await chatLink(page).click()
+	await expect(mic).toBeVisible()
+
+	await toggle('Voice input in the chat')
+	await expect(page.getByPlaceholder('Ask about your tasks')).toBeVisible()
+	await expect(mic).toHaveCount(0)
+
+	await toggle('Voice input in the chat')
+	await expect(mic).toBeVisible()
+})

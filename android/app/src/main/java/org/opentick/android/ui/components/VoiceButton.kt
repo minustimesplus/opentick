@@ -100,13 +100,15 @@ private class Clip(context: Context) {
 
 /**
  * Dictates into [field]. Only the focused field shows its microphone, but the
- * button stays composed so losing focus can't drop a recording.
+ * button stays composed so losing focus can't drop a recording. The chat and
+ * the task fields are turned on and off separately in Settings.
  */
 @Composable
-internal fun VoiceButton(field: VoiceField, focused: Boolean, onDone: () -> Unit = {}) {
+internal fun VoiceButton(field: VoiceField, focused: Boolean, inChat: Boolean = false, onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as OpenTickApp
     if (app.prefs.mode.collectAsState().value != AccountMode.SERVER) return
+    if (!(if (inChat) app.prefs.voiceAi else app.prefs.voiceTasks).collectAsState().value) return
     val done by rememberUpdatedState(onDone)
     var clip by remember { mutableStateOf<Clip?>(null) }
     var ready by remember { mutableStateOf<ByteArray?>(null) }
